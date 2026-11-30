@@ -118,6 +118,7 @@ export default function SalesPage() {
   const [selectedRow, setSelectedRow] = useState<Record<string, unknown> | null>(null)
   const [collectForm, setCollectForm] = useState({
     receipt_date: todayYmd(),
+    notes: '',
     payments: [] as PaymentSplitDraft[],
   })
 
@@ -238,6 +239,7 @@ export default function SalesPage() {
     sales_invoice_id: '',
     currency: 'USD',
     exchange_rate: '1',
+    notes: '',
     status: 'posted',
     lines: [emptyInvoiceLine()] as InvoiceLineDraft[],
   })
@@ -253,6 +255,7 @@ export default function SalesPage() {
     exchange_rate: '1',
     method: 'cash',
     status: 'posted',
+    notes: '',
   })
 
   useEffect(() => {
@@ -520,7 +523,7 @@ export default function SalesPage() {
     setSelectedId(null)
     setSelectedRow(null)
     setPendingAttachment(null)
-    setCollectForm({ receipt_date: todayYmd(), payments: [] })
+    setCollectForm({ receipt_date: todayYmd(), notes: '', payments: [] })
   }
 
   const invoiceRemaining = (invRow: { total?: number; paid_amount?: number }) =>
@@ -560,6 +563,7 @@ export default function SalesPage() {
     setSelectedRow(invRow as unknown as Record<string, unknown>)
     setCollectForm({
       receipt_date: todayYmd(),
+      notes: '',
       payments: [{
         amount: String(remaining),
         base_amount: baseAmt > 0 ? String(baseAmt) : '',
@@ -650,6 +654,7 @@ export default function SalesPage() {
       sales_invoice_id: '',
       currency: baseCurrency || 'USD',
       exchange_rate: '1',
+      notes: '',
       status: 'posted',
       lines: [emptyInvoiceLine()],
     })
@@ -664,6 +669,7 @@ export default function SalesPage() {
       exchange_rate: '1',
       method: 'cash',
       status: 'posted',
+      notes: '',
     })
     setModal('create')
   }
@@ -820,6 +826,7 @@ export default function SalesPage() {
         sales_invoice_id: ret.sales_invoice_id ? Number(ret.sales_invoice_id) : null,
         currency: ret.currency,
         exchange_rate: ret.exchange_rate ? Number(ret.exchange_rate) : undefined,
+        notes: ret.notes || null,
         status: ret.status,
         lines: filledLines.map((l) => ({
           product_id: Number(l.product_id),
@@ -936,6 +943,7 @@ export default function SalesPage() {
       if (payments.length === 0) {
         throw { response: { data: { message: t('common.paidAmount') } } }
       }
+      const notes = collectForm.notes.trim() || undefined
       // Single payment → flat fields (keeps older clients/tests happy); multi → payments[].
       if (payments.length === 1) {
         const p = payments[0]
@@ -947,11 +955,13 @@ export default function SalesPage() {
           base_amount: p.base_amount,
           cash_box_id: p.cash_box_id,
           method: 'cash',
+          notes,
         })
       }
       return api.post(`/sales-invoices/${selectedId}/collect`, {
         receipt_date: collectForm.receipt_date,
         method: 'cash',
+        notes,
         payments,
       })
     },
@@ -975,6 +985,7 @@ export default function SalesPage() {
       currency: rc.currency,
       exchange_rate: rc.exchange_rate ? Number(rc.exchange_rate) : undefined,
       base_amount: rc.base_amount ? Number(rc.base_amount) : undefined,
+      notes: rc.notes.trim() || null,
     }),
     onSuccess: () => {
       msg.setMessage(t('sales.receiptSaved'))
@@ -1004,7 +1015,7 @@ export default function SalesPage() {
   }
 
   const detailPath = tab === 'quotes' ? 'sales-quotes' : tab === 'orders' ? 'sales-orders' : tab === 'invoices' ? 'sales-invoices' : tab === 'returns' ? 'sales-returns' : 'receipts'
-  const hasDetailEndpoint = tab !== 'returns' && tab !== 'receipts'
+  const hasDetailEndpoint = tab !== 'receipts'
   const detail = useQuery({
     queryKey: ['sales-detail', tab, selectedId],
     enabled: !!selectedId && modal !== null && hasDetailEndpoint,
@@ -1555,14 +1566,17 @@ export default function SalesPage() {
   const summary = (data: Record<string, unknown>) => {
     const warehouseName = (data.warehouse as { name?: string } | undefined)?.name
     const branchName = (data.branch as { name?: string } | undefined)?.name
+    const linkedInvoice = (data.invoice as { invoice_number?: string } | undefined)?.invoice_number
     const lines = ((data.items || data.lines) as {
       product?: { id?: number; name?: string; brand?: string; model?: string; unit?: { name?: string; symbol?: string } }
       product_id?: number
       quantity?: number
+      unit_price?: number
       line_total?: number
       batch_no?: string
       serial_no?: string
     }[] | undefined) || []
+    const showUnitPrice = tab === 'returns' || lines.some((l) => l.unit_price != null)
 
     return (
       <div className="space-y-3 text-sm">
@@ -1575,10 +1589,16 @@ export default function SalesPage() {
               data.created_at != null ? String(data.created_at) : undefined,
             )}</p>
           )}
+          {tab === 'returns' && data.return_date != null && (
+            <p><b>{t('common.date')}:</b> {String(data.return_date).slice(0, 10)}</p>
+          )}
           <p><b>{t('common.customer')}:</b> {(data.customer as { name?: string } | undefined)?.name || '—'}</p>
           <p><b>{t('common.warehouse')}:</b> {warehouseName || '—'}</p>
           {(tab === 'invoices' || tab === 'orders') && (
             <p><b>{t('common.branch')}:</b> {branchName || '—'}</p>
+          )}
+          {tab === 'returns' && (
+            <p><b>{t('sales.linkedInvoice')}:</b> {linkedInvoice || '—'}</p>
           )}
           <p><b>{t('common.currency')}:</b> {String(data.currency || baseCurrency)}</p>
           {data.exchange_rate != null && String(data.currency || baseCurrency) !== baseCurrency && (
@@ -1588,6 +1608,12 @@ export default function SalesPage() {
             (data.total ?? data.amount) as number | string | null | undefined,
             String(data.currency || baseCurrency),
           )}</p>
+          {tab === 'returns' && data.applied_amount != null && Number(data.applied_amount) > 0 && (
+            <p><b>{t('sales.appliedAmount')}:</b> {formatMoney(Number(data.applied_amount), String(data.currency || baseCurrency))}</p>
+          )}
+          {tab === 'returns' && data.refund_amount != null && Number(data.refund_amount) > 0 && (
+            <p><b>{t('sales.refundAmount')}:</b> {formatMoney(Number(data.refund_amount), String(data.currency || baseCurrency))}</p>
+          )}
           {data.discount_amount != null && Number(data.discount_amount) > 0 && (
             <p><b>{t('common.discount')}:</b> {String(data.discount_amount)}</p>
           )}
@@ -1608,7 +1634,7 @@ export default function SalesPage() {
             <p><b>{t('common.tax')}:</b> {String(data.tax_amount)}</p>
           )}
           {data.notes ? (
-            <p className="sm:col-span-2"><b>ملاحظات:</b> {String(data.notes)}</p>
+            <p className="sm:col-span-2"><b>{t('common.notes')}:</b> {String(data.notes)}</p>
           ) : null}
         </div>
         {tab === 'invoices' && selectedId && (
@@ -1617,7 +1643,7 @@ export default function SalesPage() {
         {tab === 'receipts' && selectedId && (
           <AttachmentPanel attachableType="receipt" attachableId={selectedId} />
         )}
-        {lines.length > 0 && (
+        {lines.length > 0 ? (
           <div className="table-wrap">
             <table className="data-table">
               <thead>
@@ -1627,8 +1653,9 @@ export default function SalesPage() {
                   <th>{t('warehouse.model')}</th>
                   <th>{t('common.unit')}</th>
                   <th title={t('common.quantityUnit')}>{t('common.quantity')}</th>
+                  {showUnitPrice && <th>{t('common.price')}</th>}
                   {lines.some((l) => l.serial_no) && <th>{t('common.serial')}</th>}
-                  <th>{t('sales.stockLocation')}</th>
+                  {tab !== 'returns' && <th>{t('sales.stockLocation')}</th>}
                   <th>{t('common.total')}</th>
                 </tr>
               </thead>
@@ -1640,22 +1667,29 @@ export default function SalesPage() {
                     <td>{line.product?.model || '—'}</td>
                     <td>{unitFromProduct(line.product)}</td>
                     <td className="tabular-nums">{formatQuantity(line.quantity)}</td>
+                    {showUnitPrice && (
+                      <td className="tabular-nums">{line.unit_price != null ? String(line.unit_price) : '—'}</td>
+                    )}
                     {lines.some((l) => l.serial_no) && (
                       <td className="font-mono text-xs">{line.serial_no || '—'}</td>
                     )}
-                    <td>
-                      <LineStockHint
-                        productId={line.product?.id || line.product_id}
-                        warehouseId={data.warehouse_id as number | undefined}
-                      />
-                    </td>
-                    <td>{line.line_total}</td>
+                    {tab !== 'returns' && (
+                      <td>
+                        <LineStockHint
+                          productId={line.product?.id || line.product_id}
+                          warehouseId={data.warehouse_id as number | undefined}
+                        />
+                      </td>
+                    )}
+                    <td className="tabular-nums">{line.line_total}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        )}
+        ) : tab === 'returns' ? (
+          <p className="text-xs text-black/50">{t('common.noReturnLines')}</p>
+        ) : null}
       </div>
     )
   }
@@ -1918,14 +1952,15 @@ export default function SalesPage() {
         <Panel>
             <div className="table-wrap">
             <table className="data-table text-sm">
-              <thead><tr><th>{t('common.number')}</th><th>{t('common.customer')}</th><th>{t('common.currency')}</th><th>{t('common.total')}</th><th>{t('common.status')}</th><th></th></tr></thead>
+              <thead><tr><th>{t('common.number')}</th><th>{t('common.customer')}</th><th>{t('common.currency')}</th><th>{t('common.total')}</th><th>{t('common.notes')}</th><th>{t('common.status')}</th><th></th></tr></thead>
               <tbody>
-                {(returns.data || []).map((r: { id: number; return_number: string; total: number; status: string; currency?: string; customer?: { name: string } }) => (
+                {(returns.data || []).map((r: { id: number; return_number: string; total: number; status: string; currency?: string; notes?: string | null; customer?: { name: string } }) => (
                   <tr key={r.id} className="cursor-pointer" onClick={() => openRow(r)}>
                     <td className="font-mono text-xs">{r.return_number}</td>
                     <td>{r.customer?.name}</td>
                     <td>{r.currency || 'USD'}</td>
                     <td>{r.total}</td>
+                    <td className="max-w-[10rem] truncate text-black/70" title={r.notes || undefined}>{r.notes || '—'}</td>
                     <td>{documentStatusLabel(r.status)}</td>
                     <td>
                       {canDeleteSales('returns', r.status)
@@ -1944,14 +1979,15 @@ export default function SalesPage() {
         <Panel>
             <div className="table-wrap">
             <table className="data-table text-sm">
-              <thead><tr><th>{t('common.number')}</th><th>{t('common.customer')}</th><th>{t('common.currency')}</th><th>{t('common.amount')}</th><th>{t('common.status')}</th><th></th></tr></thead>
+              <thead><tr><th>{t('common.number')}</th><th>{t('common.customer')}</th><th>{t('common.currency')}</th><th>{t('common.amount')}</th><th>{t('common.notes')}</th><th>{t('common.status')}</th><th></th></tr></thead>
               <tbody>
-                {(receipts.data || []).map((r: { id: number; receipt_number: string; amount: number; status: string; currency?: string; customer?: { name: string } }) => (
+                {(receipts.data || []).map((r: { id: number; receipt_number: string; amount: number; status: string; currency?: string; notes?: string | null; customer?: { name: string } }) => (
                   <tr key={r.id} className="cursor-pointer" onClick={() => openRow(r)}>
                     <td className="font-mono text-xs">{r.receipt_number}</td>
                     <td>{r.customer?.name}</td>
                     <td>{r.currency || 'USD'}</td>
                     <td>{r.amount}</td>
+                    <td className="max-w-[10rem] truncate text-black/70" title={r.notes || undefined}>{r.notes || '—'}</td>
                     <td>{documentStatusLabel(r.status)}</td>
                     <td>
                       {canDeleteSales('receipts', r.status)
@@ -2238,6 +2274,15 @@ export default function SalesPage() {
                 {t('common.addPaymentLine')}
               </Button>
             </div>
+            <Field label={t('common.notes')}>
+              <textarea
+                className={inputClass}
+                rows={2}
+                value={collectForm.notes}
+                onChange={(e) => setCollectForm({ ...collectForm, notes: e.target.value })}
+                placeholder={t('common.notes')}
+              />
+            </Field>
           </form>
         ) : modal === 'view' ? (detail.isLoading ? <p>{t('common.loading')}</p> : summary(detail.data || selectedRow || {})) : (
           <form id="sales-form" className="form-stack" onSubmit={(e) => { e.preventDefault(); if (tab === 'quotes') modal === 'edit' && selectedId ? updateQuote.mutate(selectedId) : saveQuote.mutate(); else if (tab === 'orders') modal === 'edit' && selectedId ? updateOrder.mutate(selectedId) : saveOrder.mutate(); else if (tab === 'invoices') saveInv.mutate(); else if (tab === 'returns') saveRet.mutate(); else saveRc.mutate() }}>
@@ -2346,6 +2391,15 @@ export default function SalesPage() {
                 </div>
                 <DocumentCurrencyFields state={ret} setState={setRet} currencies={currencyList} baseCurrency={baseCurrency} />
                 {returnLinesEditor}
+                <Field label={t('common.notes')}>
+                  <textarea
+                    className={inputClass}
+                    rows={2}
+                    value={ret.notes}
+                    onChange={(e) => setRet({ ...ret, notes: e.target.value })}
+                    placeholder={t('sales.returnNotesPlaceholder')}
+                  />
+                </Field>
               </FormStack>
             )}
             {tab === 'receipts' && (
@@ -2378,6 +2432,15 @@ export default function SalesPage() {
                   </Field>
                 </div>
                 <PaymentCurrencyFields state={rc} setState={setRc} currencies={currencyList} baseCurrency={baseCurrency} />
+                <Field label={t('common.notes')}>
+                  <textarea
+                    className={inputClass}
+                    rows={2}
+                    value={rc.notes}
+                    onChange={(e) => setRc({ ...rc, notes: e.target.value })}
+                    placeholder={t('common.notes')}
+                  />
+                </Field>
               </FormStack>
             )}
           </form>

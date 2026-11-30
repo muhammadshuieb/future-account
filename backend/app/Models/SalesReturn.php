@@ -11,7 +11,7 @@ class SalesReturn extends Model
     protected $fillable = [
         'return_number', 'return_date', 'customer_id', 'sales_invoice_id',
         'warehouse_id', 'status', 'currency', 'exchange_rate', 'base_amount',
-        'total', 'applied_amount', 'refund_amount', 'cash_box_id',
+        'total', 'notes', 'applied_amount', 'refund_amount', 'cash_box_id',
         'journal_entry_id', 'refund_journal_entry_id', 'created_by',
     ];
 

@@ -575,10 +575,10 @@ class ExcelExportService
     {
         $q = SalesReturn::query()->with('customer')->orderByDesc('id');
         $this->applyDateFilter($q, 'return_date', $request);
-        $book->addSheet('مرتجعات المبيعات', ['الرقم', 'التاريخ', 'العميل', 'العملة', 'الإجمالي', 'الحالة'],
+        $book->addSheet('مرتجعات المبيعات', ['الرقم', 'التاريخ', 'العميل', 'العملة', 'الإجمالي', 'الحالة', 'ملاحظات'],
             $q->get()->map(fn ($r) => [
                 $r->return_number, optional($r->return_date)?->format('Y-m-d'), $r->customer?->name,
-                $r->currency, $r->total, $r->status,
+                $r->currency, $r->total, $r->status, $r->notes,
             ])->all());
     }
 
@@ -586,10 +586,10 @@ class ExcelExportService
     {
         $q = Receipt::query()->with('customer')->orderByDesc('id');
         $this->applyDateFilter($q, 'receipt_date', $request);
-        $book->addSheet('المقبوضات', ['الرقم', 'التاريخ', 'العميل', 'المبلغ', 'العملة', 'الحالة'],
+        $book->addSheet('المقبوضات', ['الرقم', 'التاريخ', 'العميل', 'المبلغ', 'العملة', 'الحالة', 'ملاحظات'],
             $q->get()->map(fn ($r) => [
                 $r->receipt_number, optional($r->receipt_date)?->format('Y-m-d'), $r->customer?->name,
-                $r->amount, $r->currency, $r->status,
+                $r->amount, $r->currency, $r->status, $r->notes,
             ])->all());
     }
 

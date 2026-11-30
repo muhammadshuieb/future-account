@@ -40,6 +40,7 @@ class SalesReturnController extends ApiController
             'warehouse_id' => ['nullable', 'exists:warehouses,id'],
             'currency' => ['nullable', 'string', 'max:8'],
             'exchange_rate' => ['nullable', 'numeric', 'gt:0'],
+            'notes' => ['nullable', 'string'],
             'status' => ['nullable', 'in:draft,posted'],
             'lines' => ['required', 'array', 'min:1'],
             'lines.*.product_id' => ['required', 'exists:products,id'],
@@ -50,6 +51,20 @@ class SalesReturnController extends ApiController
         ]);
 
         return $this->ok($this->sales->createReturn($data, $data['lines'], $request->user()), 201);
+    }
+
+    public function show(SalesReturn $salesReturn): JsonResponse
+    {
+        $this->authorizePermission('sales.view');
+
+        return $this->ok($salesReturn->load([
+            'customer',
+            'warehouse',
+            'invoice',
+            'cashBox',
+            'lines.product.unit',
+            'journalEntry',
+        ]));
     }
 
     public function post(SalesReturn $salesReturn): JsonResponse

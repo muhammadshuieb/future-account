@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\PurchaseRequest;
 use App\Models\SalesOrder;
 use App\Models\SalesQuote;
+use App\Models\SalesReturn;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Models\Warehouse;
@@ -283,7 +284,16 @@ class QuoteOrderFlowTest extends TestCase
             'customer_id' => $customer->id,
             'warehouse_id' => $warehouse->id,
             'status' => 'posted',
+            'notes' => 'مرتجع تجريبي',
             'lines' => [['product_id' => $product->id, 'quantity' => 1, 'unit_price' => 140]],
-        ])->assertCreated();
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.notes', 'مرتجع تجريبي');
+
+        $id = SalesReturn::query()->latest('id')->value('id');
+        $this->getJson('/api/sales-returns/'.$id)
+            ->assertOk()
+            ->assertJsonPath('data.notes', 'مرتجع تجريبي')
+            ->assertJsonStructure(['data' => ['lines', 'customer', 'warehouse']]);
     }
 }

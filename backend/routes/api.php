@@ -223,6 +223,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::get('sales-returns', [SalesReturnController::class, 'index']);
     Route::post('sales-returns', [SalesReturnController::class, 'store']);
+    Route::get('sales-returns/{salesReturn}', [SalesReturnController::class, 'show']);
     Route::post('sales-returns/{salesReturn}/post', [SalesReturnController::class, 'post']);
     Route::delete('sales-returns/{salesReturn}', [SalesReturnController::class, 'destroy']);
 

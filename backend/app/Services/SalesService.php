@@ -793,6 +793,7 @@ class SalesService
                 'exchange_rate' => $fx['exchange_rate'],
                 'base_amount' => $fx['base_amount'],
                 'total' => $total,
+                'notes' => $data['notes'] ?? null,
                 'created_by' => $user->id,
             ]);
 
@@ -804,7 +805,7 @@ class SalesService
                 return $this->postReturn($ret, $user);
             }
 
-            return $ret->load(['lines.product', 'customer']);
+            return $ret->load(['lines.product', 'customer', 'warehouse', 'invoice']);
         });
     }
 
