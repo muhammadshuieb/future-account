@@ -651,10 +651,10 @@ class ExcelExportService
     {
         $q = SupplierPayment::query()->with('supplier')->orderByDesc('id');
         $this->applyDateFilter($q, 'payment_date', $request);
-        $book->addSheet('المدفوعات', ['الرقم', 'التاريخ', 'المورد', 'المبلغ', 'العملة', 'الحالة'],
+        $book->addSheet('المدفوعات', ['الرقم', 'التاريخ', 'المورد', 'المبلغ', 'العملة', 'الحالة', 'ملاحظات'],
             $q->get()->map(fn ($r) => [
                 $r->payment_number, optional($r->payment_date)?->format('Y-m-d'), $r->supplier?->name,
-                $r->amount, $r->currency, $r->status,
+                $r->amount, $r->currency, $r->status, $r->notes,
             ])->all());
     }
 

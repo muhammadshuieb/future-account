@@ -255,6 +255,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::get('purchase-returns', [PurchaseReturnController::class, 'index']);
     Route::post('purchase-returns', [PurchaseReturnController::class, 'store']);
+    Route::get('purchase-returns/{purchaseReturn}', [PurchaseReturnController::class, 'show']);
     Route::post('purchase-invoices/{purchaseInvoice}/full-return', [PurchaseReturnController::class, 'storeFullFromInvoice']);
     Route::post('purchase-returns/{purchaseReturn}/post', [PurchaseReturnController::class, 'post']);
     Route::delete('purchase-returns/{purchaseReturn}', [PurchaseReturnController::class, 'destroy']);

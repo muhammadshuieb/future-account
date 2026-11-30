@@ -41,6 +41,7 @@ class PurchaseReturnController extends ApiController
             'warehouse_id' => ['nullable', 'exists:warehouses,id'],
             'currency' => ['nullable', 'string', 'max:8'],
             'exchange_rate' => ['nullable', 'numeric', 'gt:0'],
+            'notes' => ['nullable', 'string'],
             'status' => ['nullable', 'in:draft,posted'],
             'customs_amount' => ['nullable', 'numeric', 'min:0'],
             'transport_fees' => ['nullable', 'numeric', 'min:0'],
@@ -57,17 +58,34 @@ class PurchaseReturnController extends ApiController
         return $this->ok($this->purchases->createReturn($data, $data['lines'] ?? [], $request->user()), 201);
     }
 
+    public function show(PurchaseReturn $purchaseReturn): JsonResponse
+    {
+        $this->authorizePermission('purchases.view');
+
+        return $this->ok($purchaseReturn->load([
+            'supplier',
+            'warehouse',
+            'invoice',
+            'cashBox',
+            'lines.product.unit',
+            'allocations.invoice',
+            'journalEntry',
+        ]));
+    }
+
     public function storeFullFromInvoice(Request $request, PurchaseInvoice $purchaseInvoice): JsonResponse
     {
         $this->authorizePermission('purchases.manage');
         $data = $request->validate([
             'return_date' => ['nullable', 'date'],
+            'notes' => ['nullable', 'string'],
         ]);
 
         $ret = $this->purchases->createFullReturnFromInvoice(
             $purchaseInvoice,
             $request->user(),
             $data['return_date'] ?? null,
+            $data['notes'] ?? null,
         );
 
         return $this->ok($ret->load(['lines.product', 'supplier', 'warehouse', 'allocations.invoice']), 201);

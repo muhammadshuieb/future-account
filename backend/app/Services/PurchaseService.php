@@ -620,8 +620,12 @@ class PurchaseService
     /**
      * One-click full purchase return: all invoice lines + landed-cost extras, posted.
      */
-    public function createFullReturnFromInvoice(PurchaseInvoice $invoice, User $user, ?string $returnDate = null): PurchaseReturn
-    {
+    public function createFullReturnFromInvoice(
+        PurchaseInvoice $invoice,
+        User $user,
+        ?string $returnDate = null,
+        ?string $notes = null,
+    ): PurchaseReturn {
         if ($invoice->status !== 'posted') {
             throw ValidationException::withMessages([
                 'purchase_invoice_id' => ['يمكن إرجاع الفواتير المرحّلة فقط.'],
@@ -665,6 +669,7 @@ class PurchaseService
             'transport_fees' => (float) ($invoice->transport_fees ?? 0),
             'fines_amount' => (float) ($invoice->fines_amount ?? 0),
             'other_fees' => (float) ($invoice->other_fees ?? 0),
+            'notes' => $notes,
             'status' => 'posted',
         ], $lines, $user);
     }
@@ -719,6 +724,7 @@ class PurchaseService
                 'exchange_rate' => $fx['exchange_rate'],
                 'base_amount' => $fx['base_amount'],
                 'total' => $total,
+                'notes' => $data['notes'] ?? null,
                 'customs_amount' => $extras['customs_amount'],
                 'transport_fees' => $extras['transport_fees'],
                 'fines_amount' => $extras['fines_amount'],
@@ -734,7 +740,7 @@ class PurchaseService
                 return $this->postReturn($ret, $user);
             }
 
-            return $ret->load(['lines.product', 'supplier']);
+            return $ret->load(['lines.product', 'supplier', 'warehouse', 'invoice']);
         });
     }
 
@@ -819,7 +825,7 @@ class PurchaseService
             // cash-refund leftover when the source purchase was cash-settled.
             $this->settleReturnCredit($ret->fresh(['supplier', 'invoice']), $user);
 
-            return $ret->fresh(['lines.product', 'supplier', 'allocations.invoice', 'cashBox']);
+            return $ret->fresh(['lines.product', 'supplier', 'warehouse', 'invoice', 'allocations.invoice', 'cashBox']);
         });
     }
 

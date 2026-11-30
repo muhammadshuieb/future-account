@@ -11,7 +11,7 @@ class PurchaseReturn extends Model
     protected $fillable = [
         'return_number', 'return_date', 'supplier_id', 'purchase_invoice_id',
         'warehouse_id', 'status', 'currency', 'exchange_rate', 'base_amount',
-        'total', 'customs_amount', 'transport_fees', 'fines_amount', 'other_fees',
+        'total', 'notes', 'customs_amount', 'transport_fees', 'fines_amount', 'other_fees',
         'applied_amount', 'refund_amount', 'cash_box_id',
         'journal_entry_id', 'refund_journal_entry_id', 'created_by',
     ];

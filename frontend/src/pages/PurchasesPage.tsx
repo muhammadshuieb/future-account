@@ -79,7 +79,7 @@ export default function PurchasesPage() {
   const [modal, setModal] = useState<'create' | 'view' | 'edit' | 'pay' | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [selectedRow, setSelectedRow] = useState<Record<string, unknown> | null>(null)
-  const [payForm, setPayForm] = useState({ amount: '', cash_box_id: '', payment_date: todayYmd() })
+  const [payForm, setPayForm] = useState({ amount: '', cash_box_id: '', payment_date: todayYmd(), notes: '' })
 
   const invoiceListParams = {
     ...search.params,
@@ -172,6 +172,7 @@ export default function PurchasesPage() {
     purchase_invoice_id: '',
     currency: 'USD',
     exchange_rate: '1',
+    notes: '',
     status: 'posted',
     customs_amount: '',
     transport_fees: '',
@@ -191,6 +192,7 @@ export default function PurchasesPage() {
     exchange_rate: '1',
     method: 'cash',
     status: 'posted',
+    notes: '',
   })
 
   const invalidate = () => {
@@ -205,7 +207,7 @@ export default function PurchasesPage() {
     setPendingAttachment(null)
     setCatalogExtra([])
     setImportNotice(null)
-    setPayForm({ amount: '', cash_box_id: '', payment_date: todayYmd() })
+    setPayForm({ amount: '', cash_box_id: '', payment_date: todayYmd(), notes: '' })
   }
 
   const invoiceRemaining = (invRow: { total?: number; paid_amount?: number }) =>
@@ -239,6 +241,7 @@ export default function PurchasesPage() {
       amount: String(invoiceRemaining(invRow)),
       cash_box_id: defaultBox,
       payment_date: todayYmd(),
+      notes: '',
     })
     setModal('pay')
   }
@@ -454,6 +457,7 @@ export default function PurchasesPage() {
       purchase_invoice_id: '',
       currency: baseCurrency || 'USD',
       exchange_rate: '1',
+      notes: '',
       status: 'posted',
       customs_amount: '',
       transport_fees: '',
@@ -472,6 +476,7 @@ export default function PurchasesPage() {
       exchange_rate: '1',
       method: 'cash',
       status: 'posted',
+      notes: '',
     })
     setModal('create')
   }
@@ -571,6 +576,7 @@ export default function PurchasesPage() {
         purchase_invoice_id: ret.purchase_invoice_id ? Number(ret.purchase_invoice_id) : null,
         currency: ret.currency,
         exchange_rate: ret.exchange_rate ? Number(ret.exchange_rate) : undefined,
+        notes: ret.notes || null,
         status: ret.status,
         customs_amount: ret.customs_amount ? Number(ret.customs_amount) : 0,
         transport_fees: ret.transport_fees ? Number(ret.transport_fees) : 0,
@@ -747,6 +753,7 @@ export default function PurchasesPage() {
       exchange_rate: invoice.exchange_rate != null && invoice.exchange_rate !== ''
         ? String(invoice.exchange_rate)
         : '1',
+      notes: '',
       status: 'posted',
       customs_amount: '',
       transport_fees: '',
@@ -791,6 +798,7 @@ export default function PurchasesPage() {
       amount: Number(payForm.amount),
       cash_box_id: payForm.cash_box_id ? Number(payForm.cash_box_id) : undefined,
       method: 'cash',
+      notes: payForm.notes.trim() || undefined,
     }),
     onSuccess: () => {
       msg.setMessage(t('purchases.payRemainingSaved'))
@@ -812,6 +820,7 @@ export default function PurchasesPage() {
       currency: pay.currency,
       exchange_rate: pay.exchange_rate ? Number(pay.exchange_rate) : undefined,
       base_amount: pay.base_amount ? Number(pay.base_amount) : undefined,
+      notes: pay.notes.trim() || null,
     }),
     onSuccess: () => {
       msg.setMessage(t('purchases.paymentPosted'))
@@ -1148,7 +1157,7 @@ export default function PurchasesPage() {
   )
 
   const detailPath = tab === 'requests' ? 'purchase-requests' : tab === 'orders' ? 'purchase-orders' : tab === 'invoices' ? 'purchase-invoices' : tab === 'returns' ? 'purchase-returns' : 'supplier-payments'
-  const hasDetailEndpoint = tab !== 'returns' && tab !== 'payments'
+  const hasDetailEndpoint = tab !== 'payments'
   const detail = useQuery({
     queryKey: ['purchase-detail', tab, selectedId],
     enabled: !!selectedId && modal !== null && hasDetailEndpoint,
@@ -1248,22 +1257,60 @@ export default function PurchasesPage() {
         </div>
       )
     }
+    const linkedInvoice = data.invoice as { invoice_number?: string } | undefined
+    const lines = ((data.items || data.lines) || []) as {
+      product?: { name?: string; brand?: string; model?: string; unit?: { name?: string; symbol?: string } }
+      quantity?: number
+      line_total?: number
+      serial_no?: string
+    }[]
+
     return (
       <div className="space-y-3 text-sm">
         <div className="grid gap-3 sm:grid-cols-2">
           <p><b>{t('common.number')}:</b> {data.request_number || data.order_number || data.invoice_number || data.return_number || data.payment_number || '—'}</p>
           <p><b>{t('common.status')}:</b> {documentStatusLabel(data.status)}</p>
+          {data.return_date != null && (
+            <p><b>{t('common.date')}:</b> {String(data.return_date).slice(0, 10)}</p>
+          )}
           <p><b>{t('common.supplier')}:</b> {data.supplier?.name || '—'}</p>
+          {(tab === 'returns' || data.warehouse?.name) && (
+            <p><b>{t('common.warehouse')}:</b> {data.warehouse?.name || '—'}</p>
+          )}
+          {tab === 'returns' && (
+            <p><b>{t('purchases.linkedInvoice')}:</b> {linkedInvoice?.invoice_number || '—'}</p>
+          )}
           <p><b>{t('common.currency')}:</b> {data.currency || baseCurrency}</p>
           {data.exchange_rate != null && (data.currency || baseCurrency) !== baseCurrency && (
             <p><b>{t('common.exchangeRate')}:</b> {data.exchange_rate}</p>
           )}
+          {Number(data.customs_amount) > 0 && (
+            <p><b>{t('purchases.shippingFees')}:</b> {formatMoney(data.customs_amount, data.currency || baseCurrency)}</p>
+          )}
+          {Number(data.transport_fees) > 0 && (
+            <p><b>{t('purchases.transportFees')}:</b> {formatMoney(data.transport_fees, data.currency || baseCurrency)}</p>
+          )}
+          {Number(data.fines_amount) > 0 && (
+            <p><b>{t('purchases.fines')}:</b> {formatMoney(data.fines_amount, data.currency || baseCurrency)}</p>
+          )}
+          {Number(data.other_fees) > 0 && (
+            <p><b>{t('purchases.otherFees')}:</b> {formatMoney(data.other_fees, data.currency || baseCurrency)}</p>
+          )}
+          {tab === 'returns' && Number(data.applied_amount) > 0 && (
+            <p><b>{t('purchases.appliedAmount')}:</b> {formatMoney(data.applied_amount, data.currency || baseCurrency)}</p>
+          )}
+          {tab === 'returns' && Number(data.refund_amount) > 0 && (
+            <p><b>{t('purchases.refundAmount')}:</b> {formatMoney(data.refund_amount, data.currency || baseCurrency)}</p>
+          )}
           <p><b>{t('common.total')}:</b> {formatMoney(data.total || data.amount, data.currency || baseCurrency)}</p>
+          {data.notes ? (
+            <p className="sm:col-span-2"><b>{t('common.notes')}:</b> {String(data.notes)}</p>
+          ) : null}
         </div>
         {tab === 'payments' && selectedId && (
           <AttachmentPanel attachableType="supplier_payment" attachableId={selectedId} />
         )}
-        {(data.items || data.lines)?.length > 0 && (
+        {lines.length > 0 && (
           <div className="table-wrap">
             <table className="data-table">
               <thead>
@@ -1273,17 +1320,21 @@ export default function PurchasesPage() {
                   <th>{t('warehouse.model')}</th>
                   <th>{t('common.unit')}</th>
                   <th title={t('common.quantityUnit')}>{t('common.quantity')}</th>
+                  {lines.some((l) => l.serial_no) && <th>{t('common.serial')}</th>}
                   <th>{t('common.total')}</th>
                 </tr>
               </thead>
               <tbody>
-                {(data.items || data.lines).map((line: any, index: number) => (
+                {lines.map((line, index) => (
                   <tr key={index}>
                     <td>{line.product?.name || '—'}</td>
                     <td>{line.product?.brand || '—'}</td>
                     <td>{line.product?.model || '—'}</td>
                     <td>{unitFromProduct(line.product)}</td>
                     <td className="tabular-nums">{formatQuantity(line.quantity)}</td>
+                    {lines.some((l) => l.serial_no) && (
+                      <td className="font-mono text-xs">{line.serial_no || '—'}</td>
+                    )}
                     <td>{line.line_total}</td>
                   </tr>
                 ))}
@@ -1543,14 +1594,15 @@ export default function PurchasesPage() {
       {tab === 'payments' && (
         <Panel>
             <table className="data-table text-sm">
-              <thead><tr><th>{t('common.number')}</th><th>{t('common.supplier')}</th><th>{t('common.currency')}</th><th>{t('common.amount')}</th><th>{t('common.status')}</th><th></th></tr></thead>
+              <thead><tr><th>{t('common.number')}</th><th>{t('common.supplier')}</th><th>{t('common.currency')}</th><th>{t('common.amount')}</th><th>{t('common.notes')}</th><th>{t('common.status')}</th><th></th></tr></thead>
               <tbody>
-                {(payments.data || []).map((p: { id: number; payment_number: string; amount: number; status: string; currency?: string; supplier?: { name: string } }) => (
+                {(payments.data || []).map((p: { id: number; payment_number: string; amount: number; status: string; currency?: string; notes?: string | null; supplier?: { name: string } }) => (
                   <tr key={p.id} className="cursor-pointer" onClick={() => openRow(p)}>
                     <td className="font-mono text-xs">{p.payment_number}</td>
                     <td>{p.supplier?.name}</td>
                     <td>{p.currency || 'USD'}</td>
                     <td>{p.amount}</td>
+                    <td className="max-w-[10rem] truncate text-black/70" title={p.notes || undefined}>{p.notes || '—'}</td>
                     <td>{documentStatusLabel(p.status)}</td>
                     <td>
                       {canDeletePurchase('payments', p.status)
@@ -1756,6 +1808,15 @@ export default function PurchasesPage() {
                 </select>
               </Field>
             </div>
+            <Field label={t('common.notes')}>
+              <textarea
+                className={inputClass}
+                rows={2}
+                value={payForm.notes}
+                onChange={(e) => setPayForm({ ...payForm, notes: e.target.value })}
+                placeholder={t('purchases.paymentNotesPlaceholder')}
+              />
+            </Field>
           </form>
         ) : modal === 'view' ? (detail.isLoading ? <p>{t('common.loading')}</p> : summary(detail.data || selectedRow || {})) : (
           <form id="purchase-form" className="form-stack" onSubmit={(e) => { e.preventDefault(); if (tab === 'requests') modal === 'edit' && selectedId ? updateReq.mutate(selectedId) : saveReq.mutate(); else if (tab === 'orders') savePo.mutate(); else if (tab === 'invoices') saveInv.mutate(); else if (tab === 'returns') saveRet.mutate(); else savePay.mutate() }}>
@@ -1894,6 +1955,15 @@ export default function PurchasesPage() {
                     </Field>
                   </div>
                 </FormSection>
+                <Field label={t('common.notes')}>
+                  <textarea
+                    className={inputClass}
+                    rows={2}
+                    value={ret.notes}
+                    onChange={(e) => setRet({ ...ret, notes: e.target.value })}
+                    placeholder={t('purchases.returnNotesPlaceholder')}
+                  />
+                </Field>
               </FormStack>
             )}
             {tab === 'payments' && (
@@ -1926,6 +1996,15 @@ export default function PurchasesPage() {
                   </Field>
                 </div>
                 <PaymentCurrencyFields state={pay} setState={setPay} currencies={currencyList} baseCurrency={baseCurrency} />
+                <Field label={t('common.notes')}>
+                  <textarea
+                    className={inputClass}
+                    rows={2}
+                    value={pay.notes}
+                    onChange={(e) => setPay({ ...pay, notes: e.target.value })}
+                    placeholder={t('purchases.paymentNotesPlaceholder')}
+                  />
+                </Field>
               </FormStack>
             )}
           </form>
