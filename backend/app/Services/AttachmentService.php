@@ -7,6 +7,7 @@ use App\Models\CurrencyExchange;
 use App\Models\PurchaseInvoice;
 use App\Models\Receipt;
 use App\Models\SalesInvoice;
+use App\Models\SalesOrder;
 use App\Models\SupplierPayment;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
@@ -19,6 +20,7 @@ class AttachmentService
     /** @var array<string, class-string<Model>> */
     public const TYPE_MAP = [
         'sales_invoice' => SalesInvoice::class,
+        'sales_order' => SalesOrder::class,
         'purchase_invoice' => PurchaseInvoice::class,
         'currency_exchange' => CurrencyExchange::class,
         'receipt' => Receipt::class,
@@ -28,6 +30,7 @@ class AttachmentService
     /** @var array<string, string> */
     public const PERMISSION_MAP = [
         'sales_invoice' => 'sales.manage',
+        'sales_order' => 'sales.manage',
         'purchase_invoice' => 'purchases.manage',
         'currency_exchange' => 'cash.manage',
         'receipt' => 'sales.manage',
@@ -37,6 +40,7 @@ class AttachmentService
     /** @var array<string, string> */
     public const VIEW_PERMISSION_MAP = [
         'sales_invoice' => 'sales.view',
+        'sales_order' => 'sales.view',
         'purchase_invoice' => 'purchases.view',
         'currency_exchange' => 'cash.view',
         'receipt' => 'sales.view',

@@ -15,7 +15,7 @@ class SalesOrderController extends ApiController
     public function index(Request $request): JsonResponse
     {
         $this->authorizePermission('sales.view');
-        $query = SalesOrder::query()->with(['customer', 'warehouse', 'branch', 'quote'])->latest('id');
+        $query = SalesOrder::query()->with(['customer', 'warehouse', 'branch', 'quote'])->withCount('attachments')->latest('id');
         ListSearch::apply(
             $query,
             $request,
@@ -42,7 +42,7 @@ class SalesOrderController extends ApiController
     {
         $this->authorizePermission('sales.view');
 
-        return $this->ok($salesOrder->load(['customer', 'warehouse', 'branch', 'items.product.unit', 'quote']));
+        return $this->ok($salesOrder->load(['customer', 'warehouse', 'branch', 'cashBox', 'items.product.unit', 'quote', 'attachments']));
     }
 
     public function update(Request $request, SalesOrder $salesOrder): JsonResponse
@@ -81,8 +81,18 @@ class SalesOrderController extends ApiController
             'sales_quote_id' => ['nullable', 'exists:sales_quotes,id'],
             'warehouse_id' => ['nullable', 'exists:warehouses,id'],
             'branch_id' => ['nullable', 'exists:branches,id'],
+            'cash_box_id' => ['nullable', 'exists:cash_boxes,id'],
             'currency' => ['nullable', 'string', 'max:8'],
             'exchange_rate' => ['nullable', 'numeric', 'gt:0'],
+            'payment_type' => ['nullable', 'in:cash,credit,partial'],
+            'paid_amount' => ['nullable', 'numeric', 'min:0'],
+            'payments' => ['nullable', 'array', 'min:1'],
+            'payments.*.amount' => ['required_with:payments', 'numeric', 'gt:0'],
+            'payments.*.currency' => ['nullable', 'string', 'max:8'],
+            'payments.*.exchange_rate' => ['nullable', 'numeric', 'gt:0'],
+            'payments.*.base_amount' => ['nullable', 'numeric', 'gt:0'],
+            'payments.*.cash_box_id' => ['nullable', 'exists:cash_boxes,id'],
+            'discount_amount' => ['nullable', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string'],
             'status' => ['nullable', 'in:draft,confirmed,cancelled'],
             'lines' => ['required', 'array', 'min:1'],

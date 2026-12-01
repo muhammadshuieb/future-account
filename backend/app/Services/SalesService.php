@@ -1887,8 +1887,19 @@ class SalesService
     public function createOrder(array $data, array $lines, User $user): SalesOrder
     {
         return DB::transaction(function () use ($data, $lines, $user) {
-            [$subtotal, $tax, $total, $normalized] = $this->normalizeSalesLines($lines);
+            [$subtotal, $tax, , $normalized] = $this->normalizeSalesLines($lines);
+            $discount = $this->normalizeDiscountAmount($data['discount_amount'] ?? 0, $subtotal);
+            $total = round($subtotal - $discount + $tax, 2);
             $fx = $this->currencies->resolveDocumentFx($total, $data['currency'] ?? null, isset($data['exchange_rate']) ? (float) $data['exchange_rate'] : null, $data['order_date'] ?? null);
+
+            // Store payment intent only — cash is posted when converting to a sales invoice.
+            [$paymentType, $intendedPaid, $cashBoxId, $paymentSplits] = $this->normalizePaymentTerms(
+                $data,
+                $total,
+                $fx['currency'],
+                (float) $fx['exchange_rate'],
+                $data['order_date'] ?? null,
+            );
 
             $warehouseId = $this->resolveWarehouseId(isset($data['warehouse_id']) ? (int) $data['warehouse_id'] : null);
             $customerBranchId = Customer::query()->whereKey($data['customer_id'])->value('branch_id');
@@ -1904,14 +1915,19 @@ class SalesService
                 'customer_id' => $data['customer_id'],
                 'sales_quote_id' => $data['sales_quote_id'] ?? null,
                 'warehouse_id' => $warehouseId,
+                'cash_box_id' => $cashBoxId,
+                'payment_splits' => $paymentSplits !== [] ? $paymentSplits : null,
                 'branch_id' => $branchId,
                 'status' => $data['status'] ?? 'draft',
+                'payment_type' => $paymentType,
                 'currency' => $fx['currency'],
                 'exchange_rate' => $fx['exchange_rate'],
                 'base_amount' => $fx['base_amount'],
                 'subtotal' => $subtotal,
+                'discount_amount' => $discount,
                 'tax_amount' => $tax,
                 'total' => $total,
+                'paid_amount' => in_array($paymentType, ['cash', 'partial'], true) ? $intendedPaid : 0,
                 'notes' => $data['notes'] ?? null,
                 'created_by' => $user->id,
             ]);
@@ -1920,7 +1936,7 @@ class SalesService
                 $order->items()->create($line);
             }
 
-            return $order->load(['items.product', 'customer', 'warehouse', 'branch']);
+            return $order->load(['items.product', 'customer', 'warehouse', 'branch', 'cashBox', 'attachments']);
         });
     }
 
@@ -1935,12 +1951,35 @@ class SalesService
         }
 
         return DB::transaction(function () use ($order, $data, $lines) {
-            [$subtotal, $tax, $total, $normalized] = $this->normalizeSalesLines($lines);
+            [$subtotal, $tax, , $normalized] = $this->normalizeSalesLines($lines);
+            $discount = $this->normalizeDiscountAmount(
+                array_key_exists('discount_amount', $data) ? $data['discount_amount'] : $order->discount_amount,
+                $subtotal,
+            );
+            $total = round($subtotal - $discount + $tax, 2);
             $fx = $this->currencies->resolveDocumentFx(
                 $total,
                 $data['currency'] ?? $order->currency,
                 isset($data['exchange_rate']) ? (float) $data['exchange_rate'] : (float) $order->exchange_rate,
                 $data['order_date'] ?? $order->order_date?->toDateString()
+            );
+
+            $paymentSource = array_merge([
+                'payment_type' => $order->payment_type,
+                'paid_amount' => $order->paid_amount,
+                'cash_box_id' => $order->cash_box_id,
+                'currency' => $fx['currency'],
+                'exchange_rate' => $fx['exchange_rate'],
+            ], $data);
+            if (! array_key_exists('payments', $data) && is_array($order->payment_splits) && $order->payment_splits !== []) {
+                $paymentSource['payments'] = $order->payment_splits;
+            }
+            [$paymentType, $intendedPaid, $cashBoxId, $paymentSplits] = $this->normalizePaymentTerms(
+                $paymentSource,
+                $total,
+                $fx['currency'],
+                (float) $fx['exchange_rate'],
+                $data['order_date'] ?? $order->order_date?->toDateString(),
             );
 
             $customerId = $data['customer_id'] ?? $order->customer_id;
@@ -1961,15 +2000,20 @@ class SalesService
                 'customer_id' => $customerId,
                 'sales_quote_id' => array_key_exists('sales_quote_id', $data) ? $data['sales_quote_id'] : $order->sales_quote_id,
                 'warehouse_id' => $warehouseId,
+                'cash_box_id' => $cashBoxId,
+                'payment_splits' => $paymentSplits !== [] ? $paymentSplits : null,
                 'branch_id' => $branchId,
                 'notes' => array_key_exists('notes', $data) ? $data['notes'] : $order->notes,
                 'status' => $data['status'] ?? $order->status,
+                'payment_type' => $paymentType,
                 'currency' => $fx['currency'],
                 'exchange_rate' => $fx['exchange_rate'],
                 'base_amount' => $fx['base_amount'],
                 'subtotal' => $subtotal,
+                'discount_amount' => $discount,
                 'tax_amount' => $tax,
                 'total' => $total,
+                'paid_amount' => in_array($paymentType, ['cash', 'partial'], true) ? $intendedPaid : 0,
             ]);
 
             $order->items()->delete();
@@ -1977,7 +2021,7 @@ class SalesService
                 $order->items()->create($line);
             }
 
-            return $order->fresh(['items.product', 'customer', 'warehouse', 'branch', 'quote']);
+            return $order->fresh(['items.product', 'customer', 'warehouse', 'branch', 'quote', 'cashBox', 'attachments']);
         });
     }
 
@@ -2017,7 +2061,7 @@ class SalesService
                 ];
             })->all();
 
-            $invoice = $this->createInvoice([
+            $invoicePayload = [
                 // Preserve the sales order date unless the caller explicitly overrides it.
                 'invoice_date' => $overrides['invoice_date']
                     ?? $order->order_date?->toDateString()
@@ -2029,8 +2073,17 @@ class SalesService
                 'currency' => $order->currency,
                 'exchange_rate' => $order->exchange_rate,
                 'status' => $overrides['status'] ?? 'draft',
+                'discount_amount' => $order->discount_amount,
+                'payment_type' => $order->payment_type ?: 'credit',
+                'paid_amount' => $order->paid_amount,
+                'cash_box_id' => $order->cash_box_id,
                 'notes' => $order->notes,
-            ], $lines, $user);
+            ];
+            if (is_array($order->payment_splits) && $order->payment_splits !== []) {
+                $invoicePayload['payments'] = $order->payment_splits;
+            }
+
+            $invoice = $this->createInvoice($invoicePayload, $lines, $user);
 
             $order->update(['status' => 'converted']);
 

@@ -175,7 +175,7 @@ export default function SalesPage() {
   const cashBoxes = useQuery({
     queryKey: ['cash-boxes'],
     queryFn: async () => (await api.get('/cash-boxes')).data.data as { id: number; name: string; currency?: string; is_default?: boolean; code?: string }[],
-    enabled: tab === 'receipts' || tab === 'invoices',
+    enabled: tab === 'receipts' || tab === 'invoices' || tab === 'orders',
   })
   const [pendingAttachment, setPendingAttachment] = useState<File | null>(null)
   const currencies = useQuery({
@@ -199,6 +199,12 @@ export default function SalesPage() {
     customer_id: '',
     warehouse_id: '',
     branch_id: '',
+    payment_type: 'credit',
+    paid_amount: '',
+    cash_box_id: '',
+    payments: [] as PaymentSplitDraft[],
+    discount_amount: '',
+    notes: '',
     currency: 'USD',
     exchange_rate: '1',
     lines: [emptyInvoiceLine()] as InvoiceLineDraft[],
@@ -631,6 +637,12 @@ export default function SalesPage() {
       customer_id: '',
       warehouse_id: defaultWarehouseId || '',
       branch_id: defaultBranchId || '',
+      payment_type: 'credit',
+      paid_amount: '',
+      cash_box_id: '',
+      payments: [],
+      discount_amount: '',
+      notes: '',
       currency: baseCurrency || 'USD',
       exchange_rate: '1',
       lines: [emptyInvoiceLine()],
@@ -715,26 +727,64 @@ export default function SalesPage() {
     if (filledLines.length === 0) {
       throw { response: { data: { message: t('common.linesRequired') } } }
     }
+    const discountAmt = Math.max(0, Number(order.discount_amount) || 0)
+    const paymentLines = (order.payment_type === 'cash' || order.payment_type === 'partial')
+      ? order.payments
+        .filter((p) => Number(p.amount) > 0)
+        .map((p) => ({
+          amount: Number(p.amount),
+          currency: p.currency,
+          exchange_rate: p.exchange_rate ? Number(p.exchange_rate) : undefined,
+          base_amount: p.base_amount ? Number(p.base_amount) : undefined,
+          cash_box_id: p.cash_box_id ? Number(p.cash_box_id) : undefined,
+        }))
+      : []
+    const usePayments = paymentLines.length > 0
     return {
       order_date: order.order_date,
       customer_id: Number(order.customer_id),
       warehouse_id: Number(order.warehouse_id) || undefined,
       branch_id: order.branch_id ? Number(order.branch_id) : null,
+      cash_box_id: order.cash_box_id ? Number(order.cash_box_id) : (paymentLines[0]?.cash_box_id ?? null),
       currency: order.currency,
       exchange_rate: order.exchange_rate ? Number(order.exchange_rate) : undefined,
+      payment_type: order.payment_type || 'credit',
+      paid_amount: !usePayments && order.payment_type === 'partial' ? Number(order.paid_amount) : undefined,
+      payments: usePayments ? paymentLines : undefined,
+      discount_amount: discountAmt > 0 ? discountAmt : 0,
+      notes: order.notes || null,
       lines: filledLines.map((l) => linePayload(l.product_id, l.quantity, l.unit_price, l.batch_no, l.serial_no, defaultTaxRate)),
     }
   }
 
   const saveOrder = useMutation({
-    mutationFn: () => api.post('/sales-orders', orderPayload()),
-    onSuccess: () => { msg.setMessage(t('sales.orderSaved')); invalidateSales(); closeModal() },
+    mutationFn: async () => {
+      const res = await api.post('/sales-orders', orderPayload())
+      const id = res.data?.data?.id as number | undefined
+      if (id && pendingAttachment) await uploadAttachment('sales_order', id, pendingAttachment)
+      return res
+    },
+    onSuccess: () => {
+      msg.setMessage(t('sales.orderSaved'))
+      setPendingAttachment(null)
+      invalidateSales()
+      closeModal()
+    },
     onError: msg.fromErr,
   })
 
   const updateOrder = useMutation({
-    mutationFn: (id: number) => api.put(`/sales-orders/${id}`, orderPayload()),
-    onSuccess: () => { msg.setMessage(t('sales.orderUpdated')); invalidateSales(); closeModal() },
+    mutationFn: async (id: number) => {
+      const res = await api.put(`/sales-orders/${id}`, orderPayload())
+      if (pendingAttachment) await uploadAttachment('sales_order', id, pendingAttachment)
+      return res
+    },
+    onSuccess: () => {
+      msg.setMessage(t('sales.orderUpdated'))
+      setPendingAttachment(null)
+      invalidateSales()
+      closeModal()
+    },
     onError: msg.fromErr,
   })
 
@@ -806,6 +856,9 @@ export default function SalesPage() {
   const orderLineSub = round2(
     order.lines.reduce((sum, l) => sum + (Number(l.quantity) || 0) * (Number(l.unit_price) || 0), 0),
   )
+  const orderDiscount = Math.max(0, Number(order.discount_amount) || 0)
+  const orderTax = taxEnabled ? round2(orderLineSub * defaultTaxRate / 100) : 0
+  const orderEstimatedTotal = round2(orderLineSub - orderDiscount + orderTax)
   const invLineSub = round2(
     inv.lines.reduce((sum, l) => sum + (Number(l.quantity) || 0) * (Number(l.unit_price) || 0), 0),
   )
@@ -1065,13 +1118,45 @@ export default function SalesPage() {
         batch_no?: string
         serial_no?: string
       }[]
+      const editCur = String(d.currency || baseCurrency || 'USD')
+      const editRate = String(d.exchange_rate || '1')
+      const splits = Array.isArray(d.payment_splits) ? d.payment_splits as {
+        amount?: number
+        base_amount?: number
+        currency?: string
+        exchange_rate?: number
+        cash_box_id?: number
+      }[] : []
+      const paymentDrafts: PaymentSplitDraft[] = splits.length
+        ? splits.map((s) => ({
+          amount: String(s.amount ?? ''),
+          base_amount: String(s.base_amount ?? ''),
+          currency: String(s.currency || editCur),
+          exchange_rate: String(s.exchange_rate ?? editRate),
+          cash_box_id: s.cash_box_id ? String(s.cash_box_id) : '',
+        }))
+        : (d.payment_type === 'cash' || d.payment_type === 'partial')
+          ? [{
+            amount: d.payment_type === 'partial' ? String(d.paid_amount ?? '') : '',
+            base_amount: '',
+            currency: editCur,
+            exchange_rate: editRate,
+            cash_box_id: d.cash_box_id ? String(d.cash_box_id) : '',
+          }]
+          : []
       setOrder({
         order_date: String(d.order_date || '').slice(0, 10),
         customer_id: String(d.customer_id || d.customer?.id || ''),
         warehouse_id: String(d.warehouse_id || d.warehouse?.id || ''),
         branch_id: String(d.branch_id || d.branch?.id || ''),
-        currency: String(d.currency || baseCurrency || 'USD'),
-        exchange_rate: String(d.exchange_rate || '1'),
+        payment_type: String(d.payment_type || 'credit'),
+        paid_amount: d.payment_type === 'partial' ? String(d.paid_amount ?? '') : '',
+        cash_box_id: d.cash_box_id ? String(d.cash_box_id) : '',
+        payments: paymentDrafts,
+        discount_amount: d.discount_amount != null && Number(d.discount_amount) > 0 ? String(d.discount_amount) : '',
+        notes: String(d.notes || ''),
+        currency: editCur,
+        exchange_rate: editRate,
         lines: items.length
           ? items.map((line) => ({
               product_id: String(line.product_id || line.product?.id || ''),
@@ -1381,9 +1466,25 @@ export default function SalesPage() {
       <div className="flex justify-end">
         <Button type="button" variant="secondary" onClick={addOrderLine}>{t('common.addLine')}</Button>
       </div>
-      <div className="rounded-lg border border-black/10 bg-white px-3 py-2 text-sm">
+      <div className="space-y-1 rounded-lg border border-black/10 bg-white px-3 py-2 text-sm">
+        <p>
+          <span className="text-black/55">{t('common.subtotal')}: </span>
+          <span className="tabular-nums">{formatMoney(orderLineSub, order.currency)}</span>
+        </p>
+        {orderDiscount > 0 && (
+          <p>
+            <span className="text-black/55">{t('common.discount')}: </span>
+            <span className="tabular-nums">{formatMoney(orderDiscount, order.currency)}</span>
+          </p>
+        )}
+        {orderTax > 0 && (
+          <p>
+            <span className="text-black/55">{t('common.tax')}: </span>
+            <span className="tabular-nums">{formatMoney(orderTax, order.currency)}</span>
+          </p>
+        )}
         <p className="font-bold">
-          {t('common.total')}: <span className="tabular-nums">{formatMoney(orderLineSub, order.currency)}</span>
+          {t('common.total')}: <span className="tabular-nums">{formatMoney(orderEstimatedTotal, order.currency)}</span>
         </p>
       </div>
     </FormSection>
@@ -1620,7 +1721,7 @@ export default function SalesPage() {
           {data.payment_type ? (
             <p><b>{t('common.paymentType')}:</b> {paymentTypeLabel(String(data.payment_type), (k) => String(t(k)))}</p>
           ) : null}
-          {data.paid_amount != null && data.invoice_number ? (
+          {data.paid_amount != null && (data.invoice_number || data.order_number) ? (
             <p><b>{t('common.paidAmount')}:</b> {String(data.paid_amount)} / {String(data.total)} — {String(t('common.remainingAmount'))}: {String(invoiceRemaining({ total: Number(data.total || 0), paid_amount: Number(data.paid_amount || 0) }))}</p>
           ) : null}
           {tab === 'invoices' && canCollectInvoice({
@@ -1639,6 +1740,9 @@ export default function SalesPage() {
         </div>
         {tab === 'invoices' && selectedId && (
           <AttachmentPanel attachableType="sales_invoice" attachableId={selectedId} />
+        )}
+        {tab === 'orders' && selectedId && (
+          <AttachmentPanel attachableType="sales_order" attachableId={selectedId} />
         )}
         {tab === 'receipts' && selectedId && (
           <AttachmentPanel attachableType="receipt" attachableId={selectedId} />
@@ -1786,15 +1890,23 @@ export default function SalesPage() {
         <Panel>
             <div className="table-wrap">
             <table className="data-table text-sm">
-              <thead><tr><th>{t('common.number')}</th><th>{t('common.customer')}</th><th>{t('common.branch')}</th><th>{t('common.currency')}</th><th>{t('common.total')}</th><th>{t('common.status')}</th><th></th></tr></thead>
+              <thead><tr><th>{t('common.number')}</th><th>{t('common.customer')}</th><th>{t('common.branch')}</th><th>ملاحظات</th><th>{t('common.paymentType')}</th><th>{t('common.currency')}</th><th>{t('common.discount')}</th><th>{t('common.total')}</th><th>{t('common.status')}</th><th></th></tr></thead>
               <tbody>
-                {(orders.data || []).map((o: { id: number; order_number: string; total: number; status: string; currency?: string; customer?: { name: string; phone?: string }; branch?: { name?: string } | null }) => (
+                {(orders.data || []).map((o: { id: number; order_number: string; total: number; paid_amount?: number; discount_amount?: number; payment_type?: string; status: string; currency?: string; notes?: string | null; attachments_count?: number; customer?: { name: string; phone?: string }; branch?: { name?: string } | null }) => (
                   <tr key={o.id} className="cursor-pointer" onClick={() => openRow(o, canEditOrders && canEditOrderStatus(o.status))}>
-                    <td className="font-mono text-xs">{o.order_number}</td>
+                    <td className="font-mono text-xs">
+                      <span className="inline-flex items-center gap-1">
+                        {o.order_number}
+                        <AttachmentIcon count={o.attachments_count} />
+                      </span>
+                    </td>
                     <td>{o.customer?.name}</td>
                     <td>{o.branch?.name || '—'}</td>
+                    <td className="max-w-[10rem] truncate text-black/70" title={o.notes || undefined}>{o.notes || '—'}</td>
+                    <td>{paymentTypeLabel(o.payment_type, t)}</td>
                     <td>{o.currency || 'USD'}</td>
-                    <td>{o.total}</td>
+                    <td className="tabular-nums">{Number(o.discount_amount || 0) > 0 ? formatMoney(o.discount_amount, o.currency || 'USD') : '—'}</td>
+                    <td className="tabular-nums font-medium">{formatMoney(o.total, o.currency || 'USD')}</td>
                     <td>{documentStatusLabel(o.status)}</td>
                     <td>
                       <TableActions>
@@ -2322,8 +2434,24 @@ export default function SalesPage() {
                     </select>
                   </Field>
                 </div>
-                <DocumentCurrencyFields state={order} setState={setOrder} currencies={currencyList} baseCurrency={baseCurrency} showBasePreview documentTotal={orderLineSub} />
+                <DocumentCurrencyFields state={order} setState={setOrder} currencies={currencyList} baseCurrency={baseCurrency} showBasePreview documentTotal={orderEstimatedTotal} />
                 {orderLinesEditor}
+                <div className="form-grid-2">
+                  <Field label={t('common.discount')}><input type="number" min={0} step="0.01" className={inputClass} value={order.discount_amount} onChange={(e) => setOrder({ ...order, discount_amount: e.target.value })} placeholder="0" /></Field>
+                  <Field label={t('common.notes')}><textarea className={inputClass} rows={2} value={order.notes} onChange={(e) => setOrder({ ...order, notes: e.target.value })} placeholder={t('common.notes')} /></Field>
+                </div>
+                <MultiCurrencyPaymentFields
+                  state={order}
+                  setState={setOrder}
+                  cashBoxes={cashBoxes.data || []}
+                  currencies={currencyList}
+                  documentCurrency={order.currency}
+                  documentExchangeRate={order.exchange_rate}
+                  baseCurrency={baseCurrency}
+                  estimatedTotal={orderEstimatedTotal}
+                  partner="customer"
+                />
+                <PendingAttachmentField file={pendingAttachment} onChange={setPendingAttachment} />
               </FormStack>
             )}
             {tab === 'invoices' && (
