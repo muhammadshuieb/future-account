@@ -169,9 +169,9 @@ class SalesService
 
             // decimal:2 casts return strings like "0.00" which are truthy in PHP — never use ?: on them.
             $baseTotal = $this->baseValue($invoice->base_amount, $invoice->total, $invoice->exchange_rate);
-            if ($baseTotal <= 0) {
+            if ($baseTotal < 0) {
                 throw ValidationException::withMessages([
-                    'total' => ['لا يمكن ترحيل فاتورة بمبلغ صفر. تأكد من إدخال سعر البيع للأصناف.'],
+                    'total' => ['إجمالي الفاتورة غير صالح.'],
                 ]);
             }
 
@@ -259,24 +259,28 @@ class SalesService
                 $glLines[] = ['account_id' => $inventoryAccount->id, 'debit' => 0, 'credit' => $cogsTotal];
             }
 
+            // Zero-total (free) invoices may have no AR/Sales lines left after filtering.
+            // Still post the document and stock movements; create a journal only when there are real amounts (e.g. COGS or discount).
             $glLines = $this->nonzeroGlLines($glLines);
-            if (count($glLines) < 2) {
+            $entryId = null;
+            if (count($glLines) >= 2) {
+                $entry = $this->journals->create([
+                    'entry_date' => $invoice->invoice_date->toDateString(),
+                    'branch_id' => $this->resolveSalesBranchId($invoice->branch_id, $invoice->warehouse_id, $invoice->customer?->branch_id),
+                    'description' => 'ترحيل فاتورة مبيعات '.$invoice->invoice_number,
+                    'reference' => $invoice->invoice_number,
+                    'status' => 'posted',
+                ], $glLines, $user);
+                $entryId = $entry->id;
+            } elseif (count($glLines) === 1) {
                 throw ValidationException::withMessages([
-                    'details' => ['تعذّر بناء قيد اليومية للفاتورة (لا توجد أسطر بمبالغ).'],
+                    'details' => ['تعذّر بناء قيد اليومية للفاتورة (أسطر غير متوازنة).'],
                 ]);
             }
 
-            $entry = $this->journals->create([
-                'entry_date' => $invoice->invoice_date->toDateString(),
-                'branch_id' => $this->resolveSalesBranchId($invoice->branch_id, $invoice->warehouse_id, $invoice->customer?->branch_id),
-                'description' => 'ترحيل فاتورة مبيعات '.$invoice->invoice_number,
-                'reference' => $invoice->invoice_number,
-                'status' => 'posted',
-            ], $glLines, $user);
-
             $invoice->update([
                 'status' => 'posted',
-                'journal_entry_id' => $entry->id,
+                'journal_entry_id' => $entryId,
                 'posted_at' => now(),
             ]);
 
@@ -484,6 +488,11 @@ class SalesService
         $paymentType = strtolower((string) ($data['payment_type'] ?? 'credit'));
         if (! in_array($paymentType, ['cash', 'credit', 'partial'], true)) {
             throw ValidationException::withMessages(['payment_type' => ['نوع الدفع غير صالح.']]);
+        }
+
+        // Free / zero-total documents: nothing to collect — treat as credit.
+        if (round($total, 2) <= 0) {
+            return ['credit', 0.0, null, []];
         }
 
         // Credit (آجل) never touches cash: ignore cash_box / paid_amount / payments.
