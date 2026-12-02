@@ -15,7 +15,7 @@ class WarehouseController extends ApiController
 
     public function index(Request $request): JsonResponse
     {
-        $this->authorizePermission('warehouse.view');
+        $this->authorizeAnyPermission(['warehouse.view', 'sales.view', 'sales.orders.edit', 'purchases.view']);
         $query = Warehouse::query()->with('branch')->orderBy('code');
         WarehouseAccess::scopeWarehouseColumn($query, $request->user(), 'id');
         ListSearch::apply($query, $request, ['name', 'code', 'location', 'notes'], [

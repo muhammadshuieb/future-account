@@ -21,7 +21,7 @@ class AttachmentController extends ApiController
         ]);
 
         $type = $this->attachments->resolveType($data['attachable_type']);
-        $this->authorizePermission($this->attachments->viewPermission($type));
+        $this->authorizeAnyPermission($this->attachments->viewPermissions($type));
         $model = $this->attachments->resolveModel($type, (int) $data['attachable_id']);
 
         $rows = Attachment::query()
@@ -53,7 +53,7 @@ class AttachmentController extends ApiController
     public function download(Attachment $attachment): StreamedResponse
     {
         $type = $this->typeKeyFor($attachment);
-        $this->authorizePermission($this->attachments->viewPermission($type));
+        $this->authorizeAnyPermission($this->attachments->viewPermissions($type));
 
         $disk = Storage::disk($attachment->disk);
         if (! $disk->exists($attachment->path)) {

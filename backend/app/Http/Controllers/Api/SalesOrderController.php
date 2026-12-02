@@ -14,7 +14,7 @@ class SalesOrderController extends ApiController
 
     public function index(Request $request): JsonResponse
     {
-        $this->authorizePermission('sales.view');
+        $this->authorizeAnyPermission(['sales.view', 'sales.manage', 'sales.orders.edit']);
         $query = SalesOrder::query()->with(['customer', 'warehouse', 'branch', 'quote'])->withCount('attachments')->latest('id');
         ListSearch::apply(
             $query,
@@ -43,7 +43,7 @@ class SalesOrderController extends ApiController
 
     public function show(SalesOrder $salesOrder): JsonResponse
     {
-        $this->authorizePermission('sales.view');
+        $this->authorizeAnyPermission(['sales.view', 'sales.manage', 'sales.orders.edit']);
 
         return $this->ok($salesOrder->load(['customer', 'warehouse', 'branch', 'cashBox', 'items.product.unit', 'quote', 'attachments']));
     }

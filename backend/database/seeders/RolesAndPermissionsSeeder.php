@@ -2,7 +2,6 @@
 
 namespace Database\Seeders;
 
-use App\Models\User;
 use Illuminate\Database\Seeder;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -77,14 +76,13 @@ class RolesAndPermissionsSeeder extends Seeder
         // True system admin keeps every permission (including capital + profits).
         $admin->syncPermissions(Permission::all());
 
-        // View-only role: assign to a specific manager who may see prices but not the dashboard.
-        $priceViewer = Role::findOrCreate('price_viewer');
-        $priceViewer->syncPermissions([
+        // Defaults are applied only when a role has no permissions yet.
+        // Existing customizations (checkbox grants in Settings) must not be wiped on deploy.
+        $this->seedRoleDefaults('price_viewer', [
             'price_lists.view',
         ]);
 
-        $accountant = Role::findOrCreate('accountant');
-        $accountant->syncPermissions([
+        $this->seedRoleDefaults('accountant', [
             'dashboard.view',
             'accounts.view',
             'accounts.manage',
@@ -108,8 +106,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'hr.view',
         ]);
 
-        $warehouse = Role::findOrCreate('warehouse');
-        $warehouse->syncPermissions([
+        $this->seedRoleDefaults('warehouse', [
             'dashboard.view',
             'warehouse.view',
             'warehouse.manage',
@@ -118,8 +115,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'ftth.manage',
         ]);
 
-        $warehouseManager = Role::findOrCreate('warehouse_manager');
-        $warehouseManager->syncPermissions([
+        $this->seedRoleDefaults('warehouse_manager', [
             'dashboard.view',
             'warehouse.view',
             'warehouse.products.request',
@@ -130,8 +126,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'warehouse.approvals.view_own',
         ]);
 
-        $sales = Role::findOrCreate('sales');
-        $sales->syncPermissions([
+        $this->seedRoleDefaults('sales', [
             'dashboard.view',
             'sales.view',
             'sales.manage',
@@ -148,8 +143,7 @@ class RolesAndPermissionsSeeder extends Seeder
             'ftth.manage',
         ]);
 
-        $purchasing = Role::findOrCreate('purchasing');
-        $purchasing->syncPermissions([
+        $this->seedRoleDefaults('purchasing', [
             'dashboard.view',
             'purchases.view',
             'purchases.manage',
@@ -159,5 +153,18 @@ class RolesAndPermissionsSeeder extends Seeder
             'cash.view',
             'reports.view',
         ]);
+    }
+
+    /**
+     * @param  list<string>  $permissions
+     */
+    protected function seedRoleDefaults(string $name, array $permissions): void
+    {
+        $role = Role::findOrCreate($name);
+        if ($role->permissions()->count() > 0) {
+            return;
+        }
+
+        $role->syncPermissions($permissions);
     }
 }

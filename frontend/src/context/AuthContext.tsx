@@ -16,6 +16,7 @@ type AuthContextValue = {
   loading: boolean
   login: (username: string, password: string) => Promise<{ user: User; landingPath: string }>
   logout: () => Promise<void>
+  refreshUser: () => Promise<User | null>
   hasPermission: (permission: string) => boolean
 }
 
@@ -25,27 +26,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
 
-  const loadUser = useCallback(async () => {
+  const loadUser = useCallback(async (opts?: { silent?: boolean }) => {
     const token = getAuthToken()
     if (!token) {
       setUser(null)
-      setLoading(false)
-      return
+      if (!opts?.silent) setLoading(false)
+      return null
     }
 
     try {
       const { data } = await api.get('/auth/me')
-      setUser(data.user)
+      const next = data.user as User
+      setUser(next)
+      return next
     } catch {
       clearAuthToken()
       setUser(null)
+      return null
     } finally {
-      setLoading(false)
+      if (!opts?.silent) setLoading(false)
     }
   }, [])
 
   useEffect(() => {
     void loadUser()
+  }, [loadUser])
+
+  // Pick up role/permission changes without forcing a full re-login.
+  useEffect(() => {
+    const onFocus = () => {
+      if (!getAuthToken()) return
+      void loadUser({ silent: true })
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') onFocus()
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   }, [loadUser])
 
   const login = useCallback(async (username: string, password: string) => {
@@ -71,6 +92,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null)
   }, [])
 
+  const refreshUser = useCallback(async () => loadUser({ silent: true }), [loadUser])
+
   const hasPermission = useCallback(
     (permission: string) => {
       if (!user) return false
@@ -81,8 +104,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const value = useMemo(
-    () => ({ user, loading, login, logout, hasPermission }),
-    [user, loading, login, logout, hasPermission],
+    () => ({ user, loading, login, logout, refreshUser, hasPermission }),
+    [user, loading, login, logout, refreshUser, hasPermission],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

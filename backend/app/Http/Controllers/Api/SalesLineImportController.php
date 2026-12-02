@@ -14,14 +14,14 @@ class SalesLineImportController extends ApiController
 
     public function template(): StreamedResponse
     {
-        $this->authorizeAnyPermission(['sales.view', 'sales.manage']);
+        $this->authorizeAnyPermission(['sales.view', 'sales.manage', 'sales.orders.edit']);
 
         return $this->imports->downloadTemplate();
     }
 
     public function preview(Request $request): JsonResponse
     {
-        $this->authorizeAnyPermission(['sales.manage', 'sales.invoices.edit']);
+        $this->authorizeAnyPermission(['sales.manage', 'sales.invoices.edit', 'sales.orders.edit']);
 
         $data = $request->validate([
             'file' => ['required', 'file', 'mimes:xlsx,xls', 'max:10240'],

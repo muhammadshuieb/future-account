@@ -17,6 +17,7 @@ class BranchController extends ApiController
             'settings.manage',
             'dashboard.view',
             'sales.view',
+            'sales.orders.edit',
             'purchases.view',
             'reports.view',
             'warehouse.view',

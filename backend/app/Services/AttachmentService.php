@@ -40,10 +40,10 @@ class AttachmentService
         'expense' => 'expenses.manage',
     ];
 
-    /** @var array<string, string> */
+    /** @var array<string, string|list<string>> */
     public const VIEW_PERMISSION_MAP = [
         'sales_invoice' => 'sales.view',
-        'sales_order' => 'sales.view',
+        'sales_order' => ['sales.view', 'sales.orders.edit'],
         'purchase_invoice' => 'purchases.view',
         'currency_exchange' => 'cash.view',
         'receipt' => 'sales.view',
@@ -88,7 +88,17 @@ class AttachmentService
 
     public function viewPermission(string $type): string
     {
-        return self::VIEW_PERMISSION_MAP[$this->resolveType($type)];
+        $perm = self::VIEW_PERMISSION_MAP[$this->resolveType($type)];
+
+        return is_array($perm) ? (string) ($perm[0] ?? '') : $perm;
+    }
+
+    /** @return list<string> */
+    public function viewPermissions(string $type): array
+    {
+        $perm = self::VIEW_PERMISSION_MAP[$this->resolveType($type)];
+
+        return is_array($perm) ? array_values($perm) : [$perm];
     }
 
     public function store(Model $attachable, UploadedFile $file, User $user): Attachment

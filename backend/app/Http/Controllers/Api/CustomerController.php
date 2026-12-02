@@ -14,7 +14,7 @@ class CustomerController extends ApiController
 
     public function index(Request $request): JsonResponse
     {
-        $this->authorizePermission('customers.view');
+        $this->authorizeAnyPermission(['customers.view', 'sales.view', 'sales.orders.edit']);
         $query = Customer::query()->with('branch')->orderBy('code');
         ListSearch::apply($query, $request, ListSearch::partnerColumns(), [
             'branch' => ['name', 'code'],
@@ -51,7 +51,7 @@ class CustomerController extends ApiController
 
     public function show(Customer $customer): JsonResponse
     {
-        $this->authorizePermission('customers.view');
+        $this->authorizeAnyPermission(['customers.view', 'sales.view', 'sales.orders.edit']);
 
         $customer->setAttribute('balance', $this->sales->customerBalance($customer));
 

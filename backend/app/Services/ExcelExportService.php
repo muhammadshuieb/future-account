@@ -67,7 +67,7 @@ class ExcelExportService
     {
         return [
             'sales-quotes' => ['quotes.view', 'sales.view'],
-            'sales-orders' => 'sales.view',
+            'sales-orders' => ['sales.view', 'sales.orders.edit'],
             'sales-invoices' => 'sales.view',
             'sales-returns' => 'sales.view',
             'receipts' => 'sales.view',

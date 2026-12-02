@@ -107,10 +107,12 @@ export default function SalesPage() {
   const { t } = useTranslation()
   const { hasPermission } = useAuth()
   const canManageSales = hasPermission('sales.manage')
+  const canViewSales = canManageSales || hasPermission('sales.view')
   const canEditInvoices = hasPermission('sales.invoices.edit')
   const canEditOrders = canManageSales || hasPermission('sales.orders.edit')
+  const ordersOnly = canEditOrders && !canViewSales
   const canEditOrderStatus = (status: string) => status !== 'converted' && status !== 'cancelled'
-  const [tab, setTab] = useQueryTab(SALES_TABS, 'invoices')
+  const [tab, setTab] = useQueryTab(SALES_TABS, ordersOnly ? 'orders' : 'invoices')
   const canCreateCurrentTab = tab !== 'orders' || canManageSales
   const qc = useQueryClient()
   const msg = useFormMessage()
@@ -125,6 +127,10 @@ export default function SalesPage() {
     payments: [] as PaymentSplitDraft[],
   })
 
+  useEffect(() => {
+    if (ordersOnly && tab !== 'orders') setTab('orders')
+  }, [ordersOnly, tab, setTab])
+
   const invoiceListParams = {
     ...search.params,
     ...(unsettledOnly ? { unsettled: 1, sort: 'remaining_desc' } : {}),
@@ -133,37 +139,48 @@ export default function SalesPage() {
   const quotes = useQuery({
     queryKey: ['sales-quotes', search.debouncedQ],
     queryFn: async () => (await api.get('/sales-quotes', { params: search.params })).data.data,
-    enabled: tab === 'quotes',
+    enabled: canViewSales && tab === 'quotes',
   })
   const orders = useQuery({
     queryKey: ['sales-orders', search.debouncedQ],
     queryFn: async () => (await api.get('/sales-orders', { params: search.params })).data.data,
-    enabled: tab === 'orders',
+    enabled: (canViewSales || canEditOrders) && tab === 'orders',
   })
   const invoices = useQuery({
     queryKey: ['sales-invoices', search.debouncedQ, unsettledOnly],
     queryFn: async () => (await api.get('/sales-invoices', { params: invoiceListParams })).data.data,
+    enabled: canViewSales && (tab === 'invoices' || !!search.debouncedQ),
   })
   const returns = useQuery({
     queryKey: ['sales-returns', search.debouncedQ],
     queryFn: async () => (await api.get('/sales-returns', { params: search.params })).data.data,
     // Fetch on returns tab, and also while searching so matches appear under invoices.
-    enabled: tab === 'returns' || !!search.debouncedQ,
+    enabled: canViewSales && (tab === 'returns' || !!search.debouncedQ),
   })
   const receipts = useQuery({
     queryKey: ['receipts', search.debouncedQ],
     queryFn: async () => (await api.get('/receipts', { params: search.params })).data.data,
-    enabled: tab === 'receipts',
+    enabled: canViewSales && tab === 'receipts',
   })
-  const customers = useQuery({ queryKey: ['customers'], queryFn: async () => (await api.get('/customers')).data.data })
-  const products = useQuery({ queryKey: ['products'], queryFn: async () => (await api.get('/products')).data.data as ProductRow[] })
+  const customers = useQuery({
+    queryKey: ['customers'],
+    queryFn: async () => (await api.get('/customers')).data.data,
+    enabled: canViewSales || canEditOrders,
+  })
+  const products = useQuery({
+    queryKey: ['products'],
+    queryFn: async () => (await api.get('/products')).data.data as ProductRow[],
+    enabled: canViewSales || canEditOrders,
+  })
   const warehouses = useQuery({
     queryKey: ['warehouses'],
     queryFn: async () => (await api.get('/warehouses')).data.data as { id: number; name: string; branch_id?: number | null }[],
+    enabled: canViewSales || canEditOrders,
   })
   const branches = useQuery({
     queryKey: ['branches'],
     queryFn: async () => (await api.get('/branches')).data.data as { id: number; name: string; code?: string; is_main?: boolean; is_active?: boolean }[],
+    enabled: canViewSales || canEditOrders,
   })
   const activeBranches = (branches.data || []).filter((b) => b.is_active !== false)
   const settings = useQuery({ queryKey: ['settings'], queryFn: async () => (await api.get('/settings')).data.data as { key: string; value: string }[] })
@@ -178,7 +195,7 @@ export default function SalesPage() {
   const cashBoxes = useQuery({
     queryKey: ['cash-boxes'],
     queryFn: async () => (await api.get('/cash-boxes')).data.data as { id: number; name: string; currency?: string; is_default?: boolean; code?: string }[],
-    enabled: tab === 'receipts' || tab === 'invoices' || tab === 'orders',
+    enabled: (canViewSales || canEditOrders) && (tab === 'receipts' || tab === 'invoices' || tab === 'orders'),
   })
   const [pendingAttachment, setPendingAttachment] = useState<File | null>(null)
   const currencies = useQuery({
@@ -1234,13 +1251,15 @@ export default function SalesPage() {
     }
   }, [detail.data, modal, tab, baseCurrency])
 
-  const tabs = [
-    { id: 'quotes', label: t('sales.quotes') },
-    { id: 'orders', label: t('sales.orders') },
-    { id: 'invoices', label: t('sales.invoices') },
-    { id: 'returns', label: t('sales.returns') },
-    { id: 'receipts', label: t('sales.receipts') },
-  ]
+  const tabs = ordersOnly
+    ? [{ id: 'orders', label: t('sales.orders') }]
+    : [
+        { id: 'quotes', label: t('sales.quotes') },
+        { id: 'orders', label: t('sales.orders') },
+        { id: 'invoices', label: t('sales.invoices') },
+        { id: 'returns', label: t('sales.returns') },
+        { id: 'receipts', label: t('sales.receipts') },
+      ]
 
   const salesImportButtons = (kind: 'orders' | 'invoices') => (
     <PurchaseInvoiceExcelImportButtons

@@ -79,7 +79,7 @@ function BootstrapLocale() {
 
 function HomeRoute() {
   const { user } = useAuth()
-  if (isWarehouseManager(user) || isPriceViewerOnly(user)) {
+  if (isWarehouseManager(user) || isPriceViewerOnly(user) || (user && !user.permissions.includes('dashboard.view'))) {
     return <Navigate to={landingPathForUser(user)} replace />
   }
   return <DashboardPage />

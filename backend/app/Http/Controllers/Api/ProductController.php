@@ -35,7 +35,7 @@ class ProductController extends ApiController
 
     public function index(Request $request): JsonResponse
     {
-        $this->authorizePermission('warehouse.view');
+        $this->authorizeAnyPermission(['warehouse.view', 'sales.view', 'sales.orders.edit', 'quotes.view']);
         $user = $request->user();
         $warehouseIds = WarehouseAccess::warehouseIds($user);
         $query = Product::query()
@@ -178,7 +178,7 @@ class ProductController extends ApiController
 
     public function stock(Request $request, Product $product): JsonResponse
     {
-        $this->authorizeAnyPermission(['warehouse.view', 'quotes.view', 'sales.view']);
+        $this->authorizeAnyPermission(['warehouse.view', 'quotes.view', 'sales.view', 'sales.orders.edit']);
         $data = $request->validate([
             'warehouse_id' => ['nullable', 'exists:warehouses,id'],
             'batch_no' => ['nullable', 'string', 'max:64'],

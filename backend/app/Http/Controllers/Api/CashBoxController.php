@@ -20,7 +20,7 @@ class CashBoxController extends ApiController
 
     public function index(Request $request): JsonResponse
     {
-        $this->authorizePermission('cash.view');
+        $this->authorizeAnyPermission(['cash.view', 'sales.view', 'sales.orders.edit', 'purchases.view']);
 
         $query = CashBox::query()->with(['branch', 'account'])->orderBy('code');
         ListSearch::apply($query, $request, ['name', 'code', 'currency'], [

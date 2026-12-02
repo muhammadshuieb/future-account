@@ -38,7 +38,7 @@ export default function SalesOrderPrintPage() {
   if (!user) {
     return <Navigate to="/login" replace />
   }
-  if (!hasPermission('sales.view')) {
+  if (!hasPermission('sales.view') && !hasPermission('sales.orders.edit') && !hasPermission('sales.manage')) {
     return <div className="p-8 text-center text-sm text-danger">{t('sales.noPermission')}</div>
   }
   if (!Number.isFinite(orderId) || orderId <= 0) {

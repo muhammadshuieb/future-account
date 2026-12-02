@@ -62,7 +62,7 @@ function isTruthy(value: string | undefined): boolean {
 
 export default function SettingsPage() {
   const { t } = useTranslation()
-  const { user } = useAuth()
+  const { user, refreshUser } = useAuth()
   const queryClient = useQueryClient()
   const [tab, setTab] = useQueryTab(SETTINGS_TABS, 'general')
   const [values, setValues] = useState<Record<string, string>>({})
@@ -469,6 +469,7 @@ export default function SettingsPage() {
     onSuccess: () => {
       msg.setMessage(t('settings.permsUpdated'))
       void queryClient.invalidateQueries({ queryKey: ['admin-roles'] })
+      void refreshUser()
     },
     onError: msg.fromErr,
   })

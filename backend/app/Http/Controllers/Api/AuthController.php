@@ -91,14 +91,26 @@ class AuthController extends Controller
             return '/warehouse-dashboard';
         }
 
-        if ($user->hasRole('price_viewer') && ! $user->hasRole('admin')) {
-            return '/price-lists';
+        $hasOperational = $user->getAllPermissions()
+            ->pluck('name')
+            ->contains(fn (string $p) => ! str_starts_with($p, 'price_lists.') && $p !== 'dashboard.view');
+
+        // Price-list-only accounts (no other operational grants).
+        if (! $hasOperational) {
+            if ($user->hasRole('price_viewer') && ! $user->hasRole('admin')) {
+                return '/price-lists';
+            }
+            if (! $user->can('dashboard.view')
+                && ($user->can('price_lists.view') || $user->can('price_lists.manage'))) {
+                return '/price-lists';
+            }
         }
 
-        // Permission-only price access without dashboard.view → land on price list.
         if (! $user->can('dashboard.view')
-            && ($user->can('price_lists.view') || $user->can('price_lists.manage'))) {
-            return '/price-lists';
+            && ($user->can('sales.orders.edit') || $user->can('sales.view') || $user->can('sales.manage') || $user->can('sales.invoices.edit'))) {
+            return $user->can('sales.orders.edit') && ! $user->can('sales.view') && ! $user->can('sales.manage')
+                ? '/sales?tab=orders'
+                : '/sales';
         }
 
         return '/';

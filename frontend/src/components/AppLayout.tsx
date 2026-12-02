@@ -25,6 +25,14 @@ function canSeeNavItem(
   if (item.key === 'partners') {
     return hasPermission('customers.view') || hasPermission('suppliers.view')
   }
+  if (item.key === 'sales') {
+    return (
+      hasPermission('sales.view')
+      || hasPermission('sales.manage')
+      || hasPermission('sales.orders.edit')
+      || hasPermission('sales.invoices.edit')
+    )
+  }
   if (item.key === 'quotes') {
     return hasPermission('quotes.view') || hasPermission('sales.view')
   }
