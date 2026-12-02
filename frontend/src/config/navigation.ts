@@ -75,7 +75,6 @@ export const navGroups: NavGroup[] = [
       { to: '/partners', key: 'partners', icon: Users, permission: 'customers.view' },
       { to: '/cash-banks', key: 'cash', icon: Landmark, permission: 'cash.view' },
       { to: '/expenses', key: 'expenses', icon: Wallet, permission: 'expenses.view' },
-      { to: '/expenses', key: 'expenses', icon: Wallet, permission: 'expenses.view' },
       { to: '/profit-distributions', key: 'profitDistributions', icon: HandCoins, permission: 'profit_distributions.view' },
       { to: '/hr', key: 'hr', icon: UserCog, permission: 'hr.view' },
       { to: '/barcodes', key: 'barcodes', icon: Barcode, permission: 'warehouse.view' },
