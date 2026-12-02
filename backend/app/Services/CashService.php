@@ -8,6 +8,7 @@ use App\Models\BankReconciliation;
 use App\Models\CashBox;
 use App\Models\CashTransfer;
 use App\Models\CurrencyExchange;
+use App\Models\Expense;
 use App\Models\JournalDetail;
 use App\Models\ProfitDistribution;
 use App\Models\PurchaseReturn;
@@ -632,6 +633,18 @@ class CashService
                 $payment->payment_date?->toDateString()
             ));
 
+        $expensesOut = Expense::query()
+            ->where('cash_box_id', $box->id)
+            ->where('status', 'posted')
+            ->get()
+            ->sum(fn (Expense $expense) => $this->boxMovementAmount(
+                $currency,
+                $expense->currency,
+                (float) $expense->amount,
+                $expense->base_amount !== null ? (float) $expense->base_amount : null,
+                $expense->expense_date?->toDateString()
+            ));
+
         $profitDistributionsOut = ProfitDistribution::query()
             ->where('cash_box_id', $box->id)
             ->where('status', 'posted')
@@ -701,6 +714,7 @@ class CashService
             (float) $box->opening_balance
             + (float) $receiptsIn
             - (float) $paymentsOut
+            - (float) $expensesOut
             - (float) $profitDistributionsOut
             - (float) $salesReturnRefunds
             + (float) $purchaseReturnRefunds

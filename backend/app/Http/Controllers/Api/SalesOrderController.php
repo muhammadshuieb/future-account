@@ -27,7 +27,10 @@ class SalesOrderController extends ApiController
             ),
         );
 
-        return $this->ok($query->get());
+        $rows = $query->get();
+        ListSearch::appendMatchedProductLines($rows, $request, 'items');
+
+        return $this->ok($rows);
     }
 
     public function store(Request $request): JsonResponse
@@ -47,7 +50,7 @@ class SalesOrderController extends ApiController
 
     public function update(Request $request, SalesOrder $salesOrder): JsonResponse
     {
-        $this->authorizePermission('sales.manage');
+        $this->authorizeAnyPermission(['sales.manage', 'sales.orders.edit']);
         $data = $this->validated($request);
 
         return $this->ok($this->sales->updateOrder($salesOrder, $data, $data['lines'], $request->user()));

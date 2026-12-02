@@ -12,6 +12,9 @@ export type AttachmentRow = {
   size?: number
 }
 
+const ATTACHMENT_ACCEPT =
+  'image/jpeg,image/png,image/webp,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.jpg,.jpeg,.png,.webp,.pdf,.xls,.xlsx'
+
 type Props = {
   attachableType: string
   attachableId: number | null | undefined
@@ -51,7 +54,7 @@ export function PendingAttachmentField({
     <Field label={t('common.attachment')} hint={t('common.attachmentHint')}>
       <input
         type="file"
-        accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
+        accept={ATTACHMENT_ACCEPT}
         className={inputClass}
         onChange={(e) => onChange(e.target.files?.[0] || null)}
       />
@@ -140,7 +143,7 @@ export default function AttachmentPanel({ attachableType, attachableId, canManag
         <div className="flex flex-wrap items-center gap-2">
           <input
             type="file"
-            accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
+            accept={ATTACHMENT_ACCEPT}
             className={inputClass}
             onChange={(e) => {
               const file = e.target.files?.[0]

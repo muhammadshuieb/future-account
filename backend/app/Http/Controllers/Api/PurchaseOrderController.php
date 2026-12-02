@@ -27,7 +27,10 @@ class PurchaseOrderController extends ApiController
             ),
         );
 
-        return $this->ok($query->get());
+        $rows = $query->get();
+        ListSearch::appendMatchedProductLines($rows, $request, 'items');
+
+        return $this->ok($rows);
     }
 
     public function store(Request $request): JsonResponse

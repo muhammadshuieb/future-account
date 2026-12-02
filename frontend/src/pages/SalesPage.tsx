@@ -26,6 +26,7 @@ import { buildDocumentBaseName, buildDocumentFileName } from '@/lib/documentFile
 import { invoiceMessageDetails } from '@/lib/whatsappDraft'
 import { Button, EmptyState, Field, FormSection, FormStack, ListSearchInput, Modal, Msg, NumericInput, PageHeader, Panel, TableActions, Tabs, formatMoney, formatQuantity, inputClass, useFormMessage } from '@/components/ui'
 import { useListSearch } from '@/lib/useListSearch'
+import { MatchedLinesBadge, productMatchesSearchTerm, type MatchedProductLine } from '@/lib/matchedLines'
 import { useAuth } from '@/context/AuthContext'
 import { formatProductUnit, unitFromProduct } from '@/lib/productUnit'
 import { describeMatches, matchScannedProduct } from '@/lib/productScanMatch'
@@ -105,10 +106,12 @@ async function fetchStockInfo(productId: string, warehouseId: string, batchNo?: 
 export default function SalesPage() {
   const { t } = useTranslation()
   const { hasPermission } = useAuth()
+  const canManageSales = hasPermission('sales.manage')
   const canEditInvoices = hasPermission('sales.invoices.edit')
-  const canEditOrders = hasPermission('sales.manage')
+  const canEditOrders = canManageSales || hasPermission('sales.orders.edit')
   const canEditOrderStatus = (status: string) => status !== 'converted' && status !== 'cancelled'
   const [tab, setTab] = useQueryTab(SALES_TABS, 'invoices')
+  const canCreateCurrentTab = tab !== 'orders' || canManageSales
   const qc = useQueryClient()
   const msg = useFormMessage()
   const search = useListSearch()
@@ -1752,6 +1755,7 @@ export default function SalesPage() {
             <table className="data-table">
               <thead>
                 <tr>
+                  {search.debouncedQ ? <th>#</th> : null}
                   <th>{t('common.product')}</th>
                   <th>{t('warehouse.brand')}</th>
                   <th>{t('warehouse.model')}</th>
@@ -1764,9 +1768,14 @@ export default function SalesPage() {
                 </tr>
               </thead>
               <tbody>
-                {lines.map((line, index) => (
-                  <tr key={index}>
-                    <td>{line.product?.name || '—'}</td>
+                {lines.map((line, index) => {
+                  const isMatch = !!search.debouncedQ && productMatchesSearchTerm(line.product, search.debouncedQ)
+                  return (
+                  <tr key={index} className={isMatch ? 'bg-amber-100/90 ring-1 ring-inset ring-amber-300' : undefined}>
+                    {search.debouncedQ ? (
+                      <td className={`tabular-nums text-xs ${isMatch ? 'font-bold text-amber-900' : 'text-black/40'}`}>{index + 1}</td>
+                    ) : null}
+                    <td>{line.product?.name || '—'}{isMatch ? <span className="ms-1 text-[10px] font-semibold text-amber-800">★</span> : null}</td>
                     <td>{line.product?.brand || '—'}</td>
                     <td>{line.product?.model || '—'}</td>
                     <td>{unitFromProduct(line.product)}</td>
@@ -1787,7 +1796,8 @@ export default function SalesPage() {
                     )}
                     <td className="tabular-nums">{line.line_total}</td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -1841,7 +1851,9 @@ export default function SalesPage() {
                 disabled={!(invoices.data || []).length}
               />
             )}
-            <Button variant="primary" onClick={openCreate}>{t('common.add')}</Button>
+            {canCreateCurrentTab && (
+              <Button variant="primary" onClick={openCreate}>{t('common.add')}</Button>
+            )}
           </div>
         }
       />
@@ -1863,9 +1875,14 @@ export default function SalesPage() {
             <table className="data-table text-sm">
               <thead><tr><th>{t('common.number')}</th><th>{t('common.customer')}</th><th>{t('common.currency')}</th><th>{t('common.total')}</th><th>{t('common.status')}</th><th></th></tr></thead>
               <tbody>
-                {(quotes.data || []).map((q: { id: number; quote_number: string; total: number; status: string; currency?: string; customer?: { name: string } }) => (
-                  <tr key={q.id} className="cursor-pointer" onClick={() => openRow(q, q.status !== 'converted')}>
-                    <td className="font-mono text-xs">{q.quote_number}</td>
+                {(quotes.data || []).map((q: { id: number; quote_number: string; total: number; status: string; currency?: string; matched_lines?: MatchedProductLine[]; customer?: { name: string } }) => (
+                  <tr key={q.id} className={`cursor-pointer${q.matched_lines?.length ? ' bg-amber-50/80' : ''}`} onClick={() => openRow(q, q.status !== 'converted')}>
+                    <td className="font-mono text-xs">
+                      <span className="inline-flex flex-wrap items-center gap-1">
+                        {q.quote_number}
+                        <MatchedLinesBadge lines={q.matched_lines} />
+                      </span>
+                    </td>
                     <td>{q.customer?.name}</td>
                     <td>{q.currency || 'USD'}</td>
                     <td>{q.total}</td>
@@ -1892,12 +1909,13 @@ export default function SalesPage() {
             <table className="data-table text-sm">
               <thead><tr><th>{t('common.number')}</th><th>{t('common.customer')}</th><th>{t('common.branch')}</th><th>ملاحظات</th><th>{t('common.paymentType')}</th><th>{t('common.currency')}</th><th>{t('common.discount')}</th><th>{t('common.total')}</th><th>{t('common.status')}</th><th></th></tr></thead>
               <tbody>
-                {(orders.data || []).map((o: { id: number; order_number: string; total: number; paid_amount?: number; discount_amount?: number; payment_type?: string; status: string; currency?: string; notes?: string | null; attachments_count?: number; customer?: { name: string; phone?: string }; branch?: { name?: string } | null }) => (
-                  <tr key={o.id} className="cursor-pointer" onClick={() => openRow(o, canEditOrders && canEditOrderStatus(o.status))}>
+                {(orders.data || []).map((o: { id: number; order_number: string; total: number; paid_amount?: number; discount_amount?: number; payment_type?: string; status: string; currency?: string; notes?: string | null; attachments_count?: number; matched_lines?: MatchedProductLine[]; customer?: { name: string; phone?: string }; branch?: { name?: string } | null }) => (
+                  <tr key={o.id} className={`cursor-pointer${o.matched_lines?.length ? ' bg-amber-50/80' : ''}`} onClick={() => openRow(o, canEditOrders && canEditOrderStatus(o.status))}>
                     <td className="font-mono text-xs">
-                      <span className="inline-flex items-center gap-1">
+                      <span className="inline-flex flex-wrap items-center gap-1">
                         {o.order_number}
                         <AttachmentIcon count={o.attachments_count} />
+                        <MatchedLinesBadge lines={o.matched_lines} />
                       </span>
                     </td>
                     <td>{o.customer?.name}</td>
@@ -1947,10 +1965,10 @@ export default function SalesPage() {
                           })}
                         />
                       </span>
-                      {o.status !== 'converted' && <button type="button" className="text-xs text-teal" onClick={(e) => { e.stopPropagation(); convertOrder.mutate(o.id) }}>{t('sales.convertToInvoice')}</button>}
-                      {canDeleteSales('orders', o.status)
+                      {canManageSales && o.status !== 'converted' && <button type="button" className="text-xs text-teal" onClick={(e) => { e.stopPropagation(); convertOrder.mutate(o.id) }}>{t('sales.convertToInvoice')}</button>}
+                      {canManageSales && (canDeleteSales('orders', o.status)
                         ? <button type="button" className="text-xs text-rose-600" onClick={(e) => { e.stopPropagation(); askDelete('orders', o.id, o.status) }}>{t('common.delete')}</button>
-                        : <span className="text-xs text-black/40" title={o.status === 'converted' ? t('common.cannotDeleteConverted') : t('common.cannotDeletePosted')}>{t('common.delete')}</span>}
+                        : <span className="text-xs text-black/40" title={o.status === 'converted' ? t('common.cannotDeleteConverted') : t('common.cannotDeletePosted')}>{t('common.delete')}</span>)}
                       </TableActions>
                     </td>
                   </tr>
@@ -1968,12 +1986,13 @@ export default function SalesPage() {
             <table className="data-table text-sm">
               <thead><tr><th>{t('common.number')}</th><th>{t('common.dateTime')}</th><th>{t('common.customer')}</th><th>{t('common.branch')}</th><th>ملاحظات</th><th>{t('common.paymentType')}</th><th>{t('common.currency')}</th><th>{t('common.discount')}</th><th>{t('common.total')}</th><th>{t('common.paidAmount')}</th><th>{t('common.status')}</th><th></th></tr></thead>
               <tbody>
-                {(invoices.data || []).map((i: { id: number; invoice_number: string; invoice_date?: string; created_at?: string; total: number; paid_amount?: number; discount_amount?: number; payment_type?: string; status: string; currency?: string; notes?: string | null; attachments_count?: number; customer?: { name: string; phone?: string }; branch?: { name?: string } | null }) => (
-                  <tr key={i.id} className="cursor-pointer" onClick={() => openRow(i)}>
+                {(invoices.data || []).map((i: { id: number; invoice_number: string; invoice_date?: string; created_at?: string; total: number; paid_amount?: number; discount_amount?: number; payment_type?: string; status: string; currency?: string; notes?: string | null; attachments_count?: number; matched_lines?: MatchedProductLine[]; customer?: { name: string; phone?: string }; branch?: { name?: string } | null }) => (
+                  <tr key={i.id} className={`cursor-pointer${i.matched_lines?.length ? ' bg-amber-50/80' : ''}`} onClick={() => openRow(i)}>
                     <td className="font-mono text-xs">
-                      <span className="inline-flex items-center gap-1">
+                      <span className="inline-flex flex-wrap items-center gap-1">
                         {i.invoice_number}
                         <AttachmentIcon count={i.attachments_count} />
+                        <MatchedLinesBadge lines={i.matched_lines} />
                       </span>
                     </td>
                     <td className="whitespace-nowrap text-xs tabular-nums">{formatInvoiceDateTime(i.invoice_date, i.created_at)}</td>
@@ -2040,9 +2059,14 @@ export default function SalesPage() {
               <table className="data-table text-sm">
                 <thead><tr><th>{t('common.number')}</th><th>{t('common.customer')}</th><th>{t('common.currency')}</th><th>{t('common.total')}</th><th>{t('common.status')}</th><th></th></tr></thead>
                 <tbody>
-                  {(returns.data || []).map((r: { id: number; return_number: string; total: number; status: string; currency?: string; customer?: { name: string } }) => (
-                    <tr key={r.id} className="cursor-pointer" onClick={() => { setTab('returns'); openRow(r) }}>
-                      <td className="font-mono text-xs">{r.return_number}</td>
+                  {(returns.data || []).map((r: { id: number; return_number: string; total: number; status: string; currency?: string; matched_lines?: MatchedProductLine[]; customer?: { name: string } }) => (
+                    <tr key={r.id} className={`cursor-pointer${r.matched_lines?.length ? ' bg-amber-50/80' : ''}`} onClick={() => { setTab('returns'); openRow(r) }}>
+                      <td className="font-mono text-xs">
+                        <span className="inline-flex flex-wrap items-center gap-1">
+                          {r.return_number}
+                          <MatchedLinesBadge lines={r.matched_lines} />
+                        </span>
+                      </td>
                       <td>{r.customer?.name}</td>
                       <td>{r.currency || 'USD'}</td>
                       <td>{r.total}</td>
@@ -2066,9 +2090,14 @@ export default function SalesPage() {
             <table className="data-table text-sm">
               <thead><tr><th>{t('common.number')}</th><th>{t('common.customer')}</th><th>{t('common.currency')}</th><th>{t('common.total')}</th><th>{t('common.notes')}</th><th>{t('common.status')}</th><th></th></tr></thead>
               <tbody>
-                {(returns.data || []).map((r: { id: number; return_number: string; total: number; status: string; currency?: string; notes?: string | null; customer?: { name: string } }) => (
-                  <tr key={r.id} className="cursor-pointer" onClick={() => openRow(r)}>
-                    <td className="font-mono text-xs">{r.return_number}</td>
+                {(returns.data || []).map((r: { id: number; return_number: string; total: number; status: string; currency?: string; notes?: string | null; matched_lines?: MatchedProductLine[]; customer?: { name: string } }) => (
+                  <tr key={r.id} className={`cursor-pointer${r.matched_lines?.length ? ' bg-amber-50/80' : ''}`} onClick={() => openRow(r)}>
+                    <td className="font-mono text-xs">
+                      <span className="inline-flex flex-wrap items-center gap-1">
+                        {r.return_number}
+                        <MatchedLinesBadge lines={r.matched_lines} />
+                      </span>
+                    </td>
                     <td>{r.customer?.name}</td>
                     <td>{r.currency || 'USD'}</td>
                     <td>{r.total}</td>

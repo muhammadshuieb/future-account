@@ -28,7 +28,10 @@ class PurchaseInvoiceController extends ApiController
         );
         ListSearch::applyUnsettledInvoiceFilter($query, $request);
 
-        return $this->ok($query->get());
+        $rows = $query->get();
+        ListSearch::appendMatchedProductLines($rows, $request, 'lines');
+
+        return $this->ok($rows);
     }
 
     public function store(Request $request): JsonResponse

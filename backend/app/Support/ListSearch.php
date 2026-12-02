@@ -3,7 +3,9 @@
 namespace App\Support;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 class ListSearch
 {
@@ -82,6 +84,7 @@ class ListSearch
             'entry_date',
             'report_date',
             'exchange_date',
+            'expense_date',
             'statement_date',
             'attendance_date',
             'created_at',
@@ -218,6 +221,73 @@ class ListSearch
         }
 
         return $query;
+    }
+
+    /**
+     * When searching, attach matched_lines so the UI can highlight which product line matched.
+     *
+     * @param  EloquentCollection<int, \Illuminate\Database\Eloquent\Model>|Collection<int, mixed>|iterable<mixed>  $rows
+     */
+    public static function appendMatchedProductLines(iterable $rows, Request $request, string $linesRelation = 'lines'): void
+    {
+        $term = self::term($request);
+        if ($term === null) {
+            return;
+        }
+
+        $needle = mb_strtolower($term);
+        $productRelation = $linesRelation.'.product';
+
+        if ($rows instanceof EloquentCollection) {
+            $rows->loadMissing([$productRelation]);
+        }
+
+        foreach ($rows as $row) {
+            if (! is_object($row) || ! method_exists($row, 'relationLoaded')) {
+                continue;
+            }
+
+            if (! $row->relationLoaded($linesRelation)) {
+                $row->loadMissing([$productRelation]);
+            }
+
+            $lines = $row->{$linesRelation} ?? null;
+            if (! is_iterable($lines)) {
+                $row->setAttribute('matched_lines', []);
+                continue;
+            }
+
+            $matched = [];
+            $index = 0;
+            foreach ($lines as $line) {
+                $index++;
+                $product = is_object($line) ? ($line->product ?? null) : null;
+                if (! $product) {
+                    continue;
+                }
+                $haystack = mb_strtolower(trim(implode(' ', array_filter([
+                    (string) ($product->name ?? ''),
+                    (string) ($product->sku ?? ''),
+                    (string) ($product->barcode ?? ''),
+                    (string) ($product->brand ?? ''),
+                    (string) ($product->model ?? ''),
+                    (string) ($product->description ?? ''),
+                ], static fn ($v) => $v !== ''))));
+
+                if ($haystack !== '' && mb_strpos($haystack, $needle) !== false) {
+                    $matched[] = [
+                        'line_no' => $index,
+                        'product_id' => $product->id,
+                        'product_name' => $product->name,
+                        'sku' => $product->sku,
+                        'brand' => $product->brand,
+                        'model' => $product->model,
+                    ];
+                }
+            }
+
+            $row->setAttribute('matched_lines', $matched);
+        }
     }
 
     /**

@@ -42,7 +42,7 @@ class AttachmentController extends ApiController
         ]);
 
         $type = $this->attachments->resolveType($data['attachable_type']);
-        $this->authorizePermission($this->attachments->managePermission($type));
+        $this->authorizeAnyPermission($this->attachments->managePermissions($type));
         $model = $this->attachments->resolveModel($type, (int) $data['attachable_id']);
 
         $attachment = $this->attachments->store($model, $request->file('file'), $request->user());
@@ -68,7 +68,7 @@ class AttachmentController extends ApiController
     public function destroy(Attachment $attachment): JsonResponse
     {
         $type = $this->typeKeyFor($attachment);
-        $this->authorizePermission($this->attachments->managePermission($type));
+        $this->authorizeAnyPermission($this->attachments->managePermissions($type));
         $this->attachments->delete($attachment);
 
         return response()->json(['message' => 'تم حذف المرفق.']);

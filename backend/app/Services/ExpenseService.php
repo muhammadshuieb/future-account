@@ -1,0 +1,261 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Account;
+use App\Models\CashBox;
+use App\Models\Expense;
+use App\Models\ExpenseType;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class ExpenseService
+{
+    public const FALLBACK_ACCOUNT_CODE = '5104';
+
+    public function __construct(
+        protected JournalEntryService $journals,
+        protected AuditLogger $audit,
+        protected CurrencyService $currencies,
+        protected CashService $cash,
+    ) {}
+
+    /**
+     * Ensure the default expense types exist (only when the table is empty).
+     */
+    public function ensureDefaultTypes(): void
+    {
+        if (ExpenseType::query()->exists()) {
+            return;
+        }
+
+        $rent = Account::query()->where('code', '5103')->value('id');
+        $general = Account::query()->where('code', self::FALLBACK_ACCOUNT_CODE)->value('id');
+
+        $defaults = [
+            ['name' => 'إيجار', 'account_id' => $rent ?: $general, 'sort_order' => 1],
+            ['name' => 'كهرباء', 'account_id' => $general, 'sort_order' => 2],
+            ['name' => 'مواصلات', 'account_id' => $general, 'sort_order' => 3],
+            ['name' => 'عامة', 'account_id' => $general, 'sort_order' => 4],
+        ];
+
+        foreach ($defaults as $row) {
+            ExpenseType::query()->firstOrCreate(['name' => $row['name']], $row + ['is_active' => true]);
+        }
+    }
+
+    public function nextNumber(): string
+    {
+        $year = now()->format('Y');
+        $full = "EXP-{$year}-";
+        $last = Expense::query()
+            ->where('expense_number', 'like', $full.'%')
+            ->orderByDesc('expense_number')
+            ->value('expense_number');
+        $seq = $last ? ((int) substr((string) $last, strlen($full))) + 1 : 1;
+
+        return $full.str_pad((string) $seq, 5, '0', STR_PAD_LEFT);
+    }
+
+    public function create(array $data, User $user): Expense
+    {
+        return DB::transaction(function () use ($data, $user) {
+            $fields = $this->prepareFields($data);
+
+            $expense = Expense::query()->create($fields + [
+                'expense_number' => $this->nextNumber(),
+                'status' => 'draft',
+                'created_by' => $user->id,
+            ]);
+
+            if (($data['status'] ?? 'draft') === 'posted') {
+                return $this->post($expense, $user);
+            }
+
+            return $this->loadRelations($expense);
+        });
+    }
+
+    public function update(Expense $expense, array $data, User $user): Expense
+    {
+        if ($expense->status !== 'draft') {
+            throw ValidationException::withMessages([
+                'status' => ['يمكن تعديل المسودات فقط.'],
+            ]);
+        }
+
+        return DB::transaction(function () use ($expense, $data, $user) {
+            $merged = array_merge([
+                'expense_date' => $expense->expense_date?->toDateString(),
+                'expense_type_id' => $expense->expense_type_id,
+                'cash_box_id' => $expense->cash_box_id,
+                'amount' => $expense->amount,
+                'currency' => $expense->currency,
+                'reference_number' => $expense->reference_number,
+                'description' => $expense->description,
+                'notes' => $expense->notes,
+            ], $data);
+
+            $expense->update($this->prepareFields($merged));
+
+            if (($data['status'] ?? 'draft') === 'posted') {
+                return $this->post($expense->fresh(), $user);
+            }
+
+            return $this->loadRelations($expense->fresh());
+        });
+    }
+
+    public function post(Expense $expense, User $user): Expense
+    {
+        if ($expense->status === 'posted') {
+            throw ValidationException::withMessages(['status' => ['المصروف مرحّل مسبقاً.']]);
+        }
+
+        return DB::transaction(function () use ($expense, $user) {
+            $expense = Expense::query()->lockForUpdate()->findOrFail($expense->id);
+            if ($expense->status === 'posted') {
+                throw ValidationException::withMessages(['status' => ['المصروف مرحّل مسبقاً.']]);
+            }
+
+            $expense->load(['expenseType', 'cashBox']);
+            $box = $expense->cashBox ?: CashBox::query()->findOrFail($expense->cash_box_id);
+            $currency = strtoupper((string) $expense->currency);
+            $base = $this->currencies->baseCurrency();
+            $asOf = $expense->expense_date->toDateString();
+
+            $this->cash->assertCashBoxCurrency((int) $box->id, $currency);
+
+            $available = $this->cash->cashBoxCurrencyBalance($box);
+            if ($available + 0.0001 < (float) $expense->amount) {
+                throw ValidationException::withMessages([
+                    'amount' => ["رصيد الصندوق غير كافٍ. المتاح: {$available} {$currency}"],
+                ]);
+            }
+
+            // Convert to base via CurrencyService (stored rate is authoritative when present).
+            if ($currency === $base) {
+                $baseAmount = round((float) $expense->amount, 2);
+            } elseif ((float) $expense->exchange_rate > 0) {
+                $baseAmount = round((float) $expense->amount * (float) $expense->exchange_rate, 2);
+            } else {
+                $baseAmount = $this->currencies->convert((float) $expense->amount, $currency, $base, $asOf);
+            }
+            if ($baseAmount <= 0) {
+                throw ValidationException::withMessages(['amount' => ['تعذر تحويل المبلغ إلى العملة الأساسية.']]);
+            }
+
+            $debitAccount = $this->resolveExpenseAccount($expense->expenseType);
+            $creditAccount = $this->cash->resolveCashBoxAccount($box);
+
+            $label = $expense->expenseType?->name ?? 'مصروف';
+            $entry = $this->journals->create([
+                'entry_date' => $asOf,
+                'branch_id' => $box->branch_id,
+                'description' => trim("مصروف {$expense->expense_number} - {$label}"
+                    .($expense->description ? ' - '.$expense->description : '')),
+                'reference' => $expense->reference_number ?: $expense->expense_number,
+                'status' => 'posted',
+            ], [
+                ['account_id' => $debitAccount->id, 'debit' => $baseAmount, 'credit' => 0, 'memo' => $label],
+                ['account_id' => $creditAccount->id, 'debit' => 0, 'credit' => $baseAmount, 'memo' => 'صرف من '.$box->name],
+            ], $user);
+
+            $expense->update([
+                'status' => 'posted',
+                'journal_entry_id' => $entry->id,
+                'base_amount' => $baseAmount,
+            ]);
+
+            $this->audit->log($user, 'expense.posted', $expense);
+
+            return $this->loadRelations($expense->fresh());
+        });
+    }
+
+    public function delete(Expense $expense): void
+    {
+        if ($expense->status !== 'draft') {
+            throw ValidationException::withMessages([
+                'status' => ['يمكن حذف المسودات فقط.'],
+            ]);
+        }
+
+        if ($expense->journal_entry_id) {
+            throw ValidationException::withMessages([
+                'status' => ['لا يمكن حذف مصروف مرتبط بقيد محاسبي.'],
+            ]);
+        }
+
+        $expense->delete();
+    }
+
+    /**
+     * Validate + normalise create/update payload into model fields.
+     *
+     * @return array<string, mixed>
+     */
+    protected function prepareFields(array $data): array
+    {
+        $type = ExpenseType::query()->find($data['expense_type_id'] ?? null);
+        if (! $type) {
+            throw ValidationException::withMessages(['expense_type_id' => ['نوع المصروف غير موجود.']]);
+        }
+        if (! $type->is_active) {
+            throw ValidationException::withMessages(['expense_type_id' => ['نوع المصروف غير مفعّل.']]);
+        }
+
+        $amount = round((float) ($data['amount'] ?? 0), 2);
+        if ($amount <= 0) {
+            throw ValidationException::withMessages(['amount' => ['المبلغ يجب أن يكون أكبر من صفر.']]);
+        }
+
+        $box = CashBox::query()->find($data['cash_box_id'] ?? null);
+        if (! $box) {
+            throw ValidationException::withMessages(['cash_box_id' => ['الصندوق المحدد غير موجود.']]);
+        }
+
+        $currency = strtoupper((string) ($data['currency'] ?? '')) ?: strtoupper((string) ($box->currency ?: $this->currencies->baseCurrency()));
+        $this->cash->assertCashBoxCurrency((int) $box->id, $currency);
+
+        $fx = $this->currencies->resolveDocumentFx(
+            $amount,
+            $currency,
+            isset($data['exchange_rate']) && $data['exchange_rate'] !== '' ? (float) $data['exchange_rate'] : null,
+            $data['expense_date'] ?? null,
+        );
+
+        $reference = isset($data['reference_number']) ? trim((string) $data['reference_number']) : null;
+
+        return [
+            'expense_date' => $data['expense_date'],
+            'expense_type_id' => $type->id,
+            'cash_box_id' => $box->id,
+            'amount' => $amount,
+            'currency' => $fx['currency'],
+            'exchange_rate' => $fx['exchange_rate'],
+            'base_amount' => $fx['base_amount'],
+            'reference_number' => $reference !== '' ? $reference : null,
+            'description' => $data['description'] ?? null,
+            'notes' => $data['notes'] ?? null,
+        ];
+    }
+
+    protected function resolveExpenseAccount(?ExpenseType $type): Account
+    {
+        if ($type?->account_id) {
+            $account = Account::query()->find($type->account_id);
+            if ($account && ! $account->is_group && $account->is_active) {
+                return $account;
+            }
+        }
+
+        return Account::query()->where('code', self::FALLBACK_ACCOUNT_CODE)->firstOrFail();
+    }
+
+    protected function loadRelations(Expense $expense): Expense
+    {
+        return $expense->load(['expenseType', 'cashBox', 'journalEntry', 'creator'])->loadCount('attachments');
+    }
+}

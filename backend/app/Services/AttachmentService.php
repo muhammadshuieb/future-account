@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Attachment;
 use App\Models\CurrencyExchange;
+use App\Models\Expense;
 use App\Models\PurchaseInvoice;
 use App\Models\Receipt;
 use App\Models\SalesInvoice;
@@ -25,16 +26,18 @@ class AttachmentService
         'currency_exchange' => CurrencyExchange::class,
         'receipt' => Receipt::class,
         'supplier_payment' => SupplierPayment::class,
+        'expense' => Expense::class,
     ];
 
-    /** @var array<string, string> */
+    /** @var array<string, string|list<string>> */
     public const PERMISSION_MAP = [
         'sales_invoice' => 'sales.manage',
-        'sales_order' => 'sales.manage',
+        'sales_order' => ['sales.manage', 'sales.orders.edit'],
         'purchase_invoice' => 'purchases.manage',
         'currency_exchange' => 'cash.manage',
         'receipt' => 'sales.manage',
         'supplier_payment' => 'purchases.manage',
+        'expense' => 'expenses.manage',
     ];
 
     /** @var array<string, string> */
@@ -45,6 +48,7 @@ class AttachmentService
         'currency_exchange' => 'cash.view',
         'receipt' => 'sales.view',
         'supplier_payment' => 'purchases.view',
+        'expense' => 'expenses.view',
     ];
 
     public function resolveType(string $type): string
@@ -69,7 +73,17 @@ class AttachmentService
 
     public function managePermission(string $type): string
     {
-        return self::PERMISSION_MAP[$this->resolveType($type)];
+        $perm = self::PERMISSION_MAP[$this->resolveType($type)];
+
+        return is_array($perm) ? (string) ($perm[0] ?? '') : $perm;
+    }
+
+    /** @return list<string> */
+    public function managePermissions(string $type): array
+    {
+        $perm = self::PERMISSION_MAP[$this->resolveType($type)];
+
+        return is_array($perm) ? array_values($perm) : [$perm];
     }
 
     public function viewPermission(string $type): string
@@ -116,14 +130,18 @@ class AttachmentService
             ]);
         }
 
-        $allowed = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+        $allowed = [
+            'image/jpeg', 'image/png', 'image/webp', 'application/pdf',
+            'application/vnd.ms-excel',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ];
         $mime = $file->getMimeType() ?: $file->getClientMimeType();
         $ext = strtolower($file->getClientOriginalExtension());
-        $allowedExt = ['jpg', 'jpeg', 'png', 'webp', 'pdf'];
+        $allowedExt = ['jpg', 'jpeg', 'png', 'webp', 'pdf', 'xls', 'xlsx'];
 
         if ((! $mime || ! in_array($mime, $allowed, true)) && ! in_array($ext, $allowedExt, true)) {
             throw ValidationException::withMessages([
-                'file' => ['يُسمح بصور JPG/PNG/WebP أو ملفات PDF فقط.'],
+                'file' => ['يُسمح بصور JPG/PNG/WebP أو ملفات PDF أو Excel فقط.'],
             ]);
         }
     }

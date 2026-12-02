@@ -20,6 +20,8 @@ use App\Http\Controllers\Api\CustomerController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\EmployeeController;
 use App\Http\Controllers\Api\EquityPartnerController;
+use App\Http\Controllers\Api\ExpenseController;
+use App\Http\Controllers\Api\ExpenseTypeController;
 use App\Http\Controllers\Api\ExportController;
 use App\Http\Controllers\Api\ProfitDistributionController;
 use App\Http\Controllers\Api\FtthDailyReportController;
@@ -289,6 +291,19 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('currency-exchanges', [CurrencyExchangeController::class, 'store']);
     Route::get('currency-exchanges/{currencyExchange}', [CurrencyExchangeController::class, 'show']);
     Route::post('currency-exchanges/{currencyExchange}/post', [CurrencyExchangeController::class, 'post']);
+
+    Route::get('expense-types', [ExpenseTypeController::class, 'index']);
+    Route::post('expense-types', [ExpenseTypeController::class, 'store']);
+    Route::put('expense-types/{expenseType}', [ExpenseTypeController::class, 'update']);
+    Route::delete('expense-types/{expenseType}', [ExpenseTypeController::class, 'destroy']);
+
+    Route::get('expenses', [ExpenseController::class, 'index']);
+    Route::post('expenses', [ExpenseController::class, 'store']);
+    Route::get('expenses/{expense}', [ExpenseController::class, 'show']);
+    Route::put('expenses/{expense}', [ExpenseController::class, 'update']);
+    Route::post('expenses/{expense}/post', [ExpenseController::class, 'post']);
+    Route::delete('expenses/{expense}', [ExpenseController::class, 'destroy']);
+
     Route::get('bank-reconciliations', [BankReconciliationController::class, 'index']);
     Route::post('bank-reconciliations', [BankReconciliationController::class, 'store']);
 

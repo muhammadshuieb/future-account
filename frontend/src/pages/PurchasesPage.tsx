@@ -18,6 +18,7 @@ import { buildDocumentBaseName } from '@/lib/documentFileName'
 import { invoiceMessageDetails } from '@/lib/whatsappDraft'
 import { Button, Field, FormSection, FormStack, ListSearchInput, Modal, Msg, NumericInput, PageHeader, Panel, TableActions, Tabs, formatMoney, formatQuantity, inputClass, useFormMessage } from '@/components/ui'
 import { useListSearch } from '@/lib/useListSearch'
+import { MatchedLinesBadge, productMatchesSearchTerm, type MatchedProductLine } from '@/lib/matchedLines'
 import { useScrollToLastLine } from '@/lib/useScrollToLastLine'
 import { useAuth } from '@/context/AuthContext'
 import { formatProductUnit, unitFromProduct } from '@/lib/productUnit'
@@ -1315,6 +1316,7 @@ export default function PurchasesPage() {
             <table className="data-table">
               <thead>
                 <tr>
+                  {search.debouncedQ ? <th>#</th> : null}
                   <th>{t('common.product')}</th>
                   <th>{t('warehouse.brand')}</th>
                   <th>{t('warehouse.model')}</th>
@@ -1325,9 +1327,14 @@ export default function PurchasesPage() {
                 </tr>
               </thead>
               <tbody>
-                {lines.map((line, index) => (
-                  <tr key={index}>
-                    <td>{line.product?.name || '—'}</td>
+                {lines.map((line, index) => {
+                  const isMatch = !!search.debouncedQ && productMatchesSearchTerm(line.product, search.debouncedQ)
+                  return (
+                  <tr key={index} className={isMatch ? 'bg-amber-100/90 ring-1 ring-inset ring-amber-300' : undefined}>
+                    {search.debouncedQ ? (
+                      <td className={`tabular-nums text-xs ${isMatch ? 'font-bold text-amber-900' : 'text-black/40'}`}>{index + 1}</td>
+                    ) : null}
+                    <td>{line.product?.name || '—'}{isMatch ? <span className="ms-1 text-[10px] font-semibold text-amber-800">★</span> : null}</td>
                     <td>{line.product?.brand || '—'}</td>
                     <td>{line.product?.model || '—'}</td>
                     <td>{unitFromProduct(line.product)}</td>
@@ -1337,7 +1344,8 @@ export default function PurchasesPage() {
                     )}
                     <td>{line.line_total}</td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -1398,9 +1406,14 @@ export default function PurchasesPage() {
             <table className="data-table text-sm">
               <thead><tr><th>{t('common.number')}</th><th>{t('common.supplier')}</th><th>{t('common.currency')}</th><th>{t('common.total')}</th><th>{t('common.status')}</th><th></th></tr></thead>
               <tbody>
-                {(requests.data || []).map((r: { id: number; request_number: string; total: number; status: string; currency?: string; supplier?: { name: string } }) => (
-                  <tr key={r.id} className="cursor-pointer" onClick={() => openRow(r, r.status !== 'converted')}>
-                    <td className="font-mono text-xs">{r.request_number}</td>
+                {(requests.data || []).map((r: { id: number; request_number: string; total: number; status: string; currency?: string; matched_lines?: MatchedProductLine[]; supplier?: { name: string } }) => (
+                  <tr key={r.id} className={`cursor-pointer${r.matched_lines?.length ? ' bg-amber-50/80' : ''}`} onClick={() => openRow(r, r.status !== 'converted')}>
+                    <td className="font-mono text-xs">
+                      <span className="inline-flex flex-wrap items-center gap-1">
+                        {r.request_number}
+                        <MatchedLinesBadge lines={r.matched_lines} />
+                      </span>
+                    </td>
                     <td>{r.supplier?.name || '—'}</td>
                     <td>{r.currency || 'USD'}</td>
                     <td>{r.total}</td>
@@ -1425,9 +1438,14 @@ export default function PurchasesPage() {
             <table className="data-table text-sm">
               <thead><tr><th>{t('common.number')}</th><th>{t('common.supplier')}</th><th>{t('common.currency')}</th><th>{t('common.total')}</th><th>{t('common.status')}</th><th></th></tr></thead>
               <tbody>
-                {(orders.data || []).map((o: { id: number; order_number: string; total: number; status: string; currency?: string; supplier?: { name: string } }) => (
-                  <tr key={o.id} className="cursor-pointer" onClick={() => openRow(o)}>
-                    <td className="font-mono text-xs">{o.order_number}</td>
+                {(orders.data || []).map((o: { id: number; order_number: string; total: number; status: string; currency?: string; matched_lines?: MatchedProductLine[]; supplier?: { name: string } }) => (
+                  <tr key={o.id} className={`cursor-pointer${o.matched_lines?.length ? ' bg-amber-50/80' : ''}`} onClick={() => openRow(o)}>
+                    <td className="font-mono text-xs">
+                      <span className="inline-flex flex-wrap items-center gap-1">
+                        {o.order_number}
+                        <MatchedLinesBadge lines={o.matched_lines} />
+                      </span>
+                    </td>
                     <td>{o.supplier?.name}</td>
                     <td>{o.currency || 'USD'}</td>
                     <td>{o.total}</td>
@@ -1453,12 +1471,13 @@ export default function PurchasesPage() {
             <table className="data-table text-sm">
               <thead><tr><th>{t('common.number')}</th><th>{t('common.dateTime')}</th><th>{t('common.supplier')}</th><th>ملاحظات</th><th>{t('common.paymentType')}</th><th>{t('common.currency')}</th><th>{t('common.discount')}</th><th>{t('common.total')}</th>{taxEnabled && <th>{t('common.tax')}</th>}<th>{t('common.paidAmount')}</th><th>{t('common.status')}</th><th></th></tr></thead>
               <tbody>
-                {(invoices.data || []).map((i: { id: number; invoice_number: string; invoice_date?: string; created_at?: string; total: number; tax_amount?: number; paid_amount?: number; discount_amount?: number; payment_type?: string; status: string; currency?: string; notes?: string | null; attachments_count?: number; supplier?: { name: string; phone?: string } }) => (
-                  <tr key={i.id} className="cursor-pointer" onClick={() => openRow(i)}>
+                {(invoices.data || []).map((i: { id: number; invoice_number: string; invoice_date?: string; created_at?: string; total: number; tax_amount?: number; paid_amount?: number; discount_amount?: number; payment_type?: string; status: string; currency?: string; notes?: string | null; attachments_count?: number; matched_lines?: MatchedProductLine[]; supplier?: { name: string; phone?: string } }) => (
+                  <tr key={i.id} className={`cursor-pointer${i.matched_lines?.length ? ' bg-amber-50/80' : ''}`} onClick={() => openRow(i)}>
                     <td className="font-mono text-xs">
-                      <span className="inline-flex items-center gap-1">
+                      <span className="inline-flex flex-wrap items-center gap-1">
                         {i.invoice_number}
                         <AttachmentIcon count={i.attachments_count} />
+                        <MatchedLinesBadge lines={i.matched_lines} />
                       </span>
                     </td>
                     <td className="whitespace-nowrap text-xs tabular-nums">{formatInvoiceDateTime(i.invoice_date, i.created_at)}</td>
