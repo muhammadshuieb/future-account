@@ -78,6 +78,9 @@ export default function ExpensesPage() {
   const [form, setForm] = useState(emptyForm)
   const [pendingAttachment, setPendingAttachment] = useState<File | null>(null)
   const [typeName, setTypeName] = useState('')
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [renamingTypeId, setRenamingTypeId] = useState<number | null>(null)
+  const [renameValue, setRenameValue] = useState('')
 
   const expenses = useQuery({
     queryKey: ['expenses', search.debouncedQ],
@@ -138,6 +141,9 @@ export default function ExpensesPage() {
     setSelectedId(null)
     setPendingAttachment(null)
     setTypeName('')
+    setEditingId(null)
+    setRenamingTypeId(null)
+    setRenameValue('')
   }
 
   const openCreate = () => {
@@ -148,6 +154,25 @@ export default function ExpensesPage() {
     })
     setPendingAttachment(null)
     setSelectedId(null)
+    setEditingId(null)
+    setModal('create')
+  }
+
+  const openEdit = (row: ExpenseRow) => {
+    setForm({
+      expense_date: String(row.expense_date).slice(0, 10),
+      expense_type_id: String(row.expense_type_id ?? row.expense_type?.id ?? ''),
+      cash_box_id: String(row.cash_box_id ?? row.cash_box?.id ?? ''),
+      amount: String(row.amount ?? ''),
+      currency: row.currency,
+      exchange_rate: String(row.exchange_rate ?? '1'),
+      reference_number: row.reference_number || '',
+      description: row.description || '',
+      status: 'draft',
+    })
+    setPendingAttachment(null)
+    setSelectedId(null)
+    setEditingId(row.id)
     setModal('create')
   }
 
@@ -169,7 +194,7 @@ export default function ExpensesPage() {
         description: form.description.trim() || null,
         status: form.status,
       }
-      const res = await api.post('/expenses', body)
+      const res = editingId ? await api.put(`/expenses/${editingId}`, body) : await api.post('/expenses', body)
       const id = res.data?.data?.id as number | undefined
       if (id && pendingAttachment) await uploadAttachment('expense', id, pendingAttachment)
       return res
@@ -200,6 +225,18 @@ export default function ExpensesPage() {
     onSuccess: () => {
       msg.setMessage(t('expenses.typeSaved'))
       setTypeName('')
+      invalidate()
+      void typesAll.refetch()
+    },
+    onError: msg.fromErr,
+  })
+
+  const renameType = useMutation({
+    mutationFn: ({ id, name }: { id: number; name: string }) => api.put(`/expense-types/${id}`, { name }),
+    onSuccess: () => {
+      msg.setMessage(t('expenses.typeSaved'))
+      setRenamingTypeId(null)
+      setRenameValue('')
       invalidate()
       void typesAll.refetch()
     },
@@ -272,6 +309,11 @@ export default function ExpensesPage() {
                   <td>
                     <TableActions>
                       {canManage && row.status === 'draft' && (
+                        <button type="button" className="text-xs text-teal" onClick={(e) => { e.stopPropagation(); openEdit(row) }}>
+                          {t('common.edit')}
+                        </button>
+                      )}
+                      {canManage && row.status === 'draft' && (
                         <button type="button" className="text-xs text-teal" onClick={(e) => { e.stopPropagation(); postExpense.mutate(row.id) }}>
                           {t('common.post')}
                         </button>
@@ -303,7 +345,7 @@ export default function ExpensesPage() {
       <Modal
         open={modal === 'create'}
         onClose={closeModal}
-        title={t('expenses.add')}
+        title={editingId ? t('expenses.edit') : t('expenses.add')}
         size="lg"
         footer={(
           <>
@@ -430,7 +472,29 @@ export default function ExpensesPage() {
               <tbody>
                 {(typesAll.data || []).map((tp) => (
                   <tr key={tp.id}>
-                    <td>{tp.name}</td>
+                    <td>
+                      {renamingTypeId === tp.id ? (
+                        <form
+                          className="flex gap-2"
+                          onSubmit={(e) => {
+                            e.preventDefault()
+                            if (renameValue.trim()) renameType.mutate({ id: tp.id, name: renameValue.trim() })
+                          }}
+                        >
+                          <input className={inputClass} value={renameValue} onChange={(e) => setRenameValue(e.target.value)} autoFocus />
+                          <Button type="submit" variant="primary" disabled={!renameValue.trim() || renameType.isPending}>{t('common.save')}</Button>
+                        </form>
+                      ) : (
+                        <button
+                          type="button"
+                          className="text-start"
+                          title={t('common.edit')}
+                          onClick={() => { setRenamingTypeId(tp.id); setRenameValue(tp.name) }}
+                        >
+                          {tp.name}
+                        </button>
+                      )}
+                    </td>
                     <td>{tp.is_active === false ? t('common.inactive') : t('common.active')}</td>
                     <td>
                       <button

@@ -1,0 +1,170 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Account;
+use App\Models\CashBox;
+use App\Models\Expense;
+use App\Models\ExpenseType;
+use App\Models\JournalDetail;
+use App\Models\User;
+use App\Services\CurrencyService;
+use Database\Seeders\ChartOfAccountsSeeder;
+use Database\Seeders\RolesAndPermissionsSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Laravel\Sanctum\Sanctum;
+use Tests\TestCase;
+
+class ExpenseTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected CashBox $usdBox;
+
+    protected CashBox $sypBox;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed([RolesAndPermissionsSeeder::class, ChartOfAccountsSeeder::class]);
+        app(CurrencyService::class)->ensureSeeded();
+
+        $user = User::factory()->create(['is_active' => true]);
+        $user->assignRole('admin');
+        Sanctum::actingAs($user);
+
+        $this->usdBox = CashBox::query()->create([
+            'code' => 'CASH-USD',
+            'name' => 'صندوق دولار',
+            'account_id' => Account::query()->where('code', '1101')->value('id'),
+            'opening_balance' => 1000,
+            'currency' => 'USD',
+            'is_active' => true,
+        ]);
+        $this->sypBox = CashBox::query()->create([
+            'code' => 'CASH-SYP',
+            'name' => 'صندوق ليرة',
+            'account_id' => Account::query()->where('code', '1105')->value('id'),
+            'opening_balance' => 0,
+            'currency' => 'SYP',
+            'is_active' => true,
+        ]);
+    }
+
+    protected function payload(array $overrides = []): array
+    {
+        return array_merge([
+            'expense_date' => now()->toDateString(),
+            'expense_type_id' => ExpenseType::query()->where('name', 'عامة')->value('id'),
+            'cash_box_id' => $this->usdBox->id,
+            'amount' => 100,
+            'currency' => 'USD',
+            'reference_number' => 'INV-77',
+            'description' => 'مصروف تجريبي',
+            'status' => 'posted',
+        ], $overrides);
+    }
+
+    public function test_default_types_exist_and_listing_works(): void
+    {
+        $this->getJson('/api/expense-types')
+            ->assertOk()
+            ->assertJsonCount(4, 'data');
+    }
+
+    public function test_posting_expense_creates_journal_and_reduces_cash(): void
+    {
+        $this->postJson('/api/expenses', $this->payload())
+            ->assertCreated()
+            ->assertJsonPath('data.status', 'posted');
+
+        $expense = Expense::query()->firstOrFail();
+        $this->assertStringStartsWith('EXP-'.now()->format('Y').'-', $expense->expense_number);
+
+        $entryId = (int) $expense->journal_entry_id;
+        $this->assertEquals(100.0, (float) JournalDetail::query()
+            ->where('journal_entry_id', $entryId)
+            ->where('account_id', Account::query()->where('code', '5104')->value('id'))
+            ->sum('debit'));
+        $this->assertEquals(100.0, (float) JournalDetail::query()
+            ->where('journal_entry_id', $entryId)
+            ->where('account_id', $this->usdBox->account_id)
+            ->sum('credit'));
+
+        $box = collect($this->getJson('/api/cash-boxes')->json('data'))->firstWhere('id', $this->usdBox->id);
+        $this->assertEquals(900.0, (float) $box['balance']);
+    }
+
+    public function test_cash_box_currency_must_match_expense_currency(): void
+    {
+        $this->postJson('/api/expenses', $this->payload(['currency' => 'SYP']))
+            ->assertUnprocessable();
+    }
+
+    public function test_insufficient_balance_blocks_post_but_draft_can_be_saved(): void
+    {
+        $this->postJson('/api/expenses', $this->payload(['amount' => 5000]))
+            ->assertUnprocessable();
+        $this->assertSame(0, Expense::query()->count());
+
+        $id = $this->postJson('/api/expenses', $this->payload(['amount' => 5000, 'status' => 'draft']))
+            ->assertCreated()
+            ->assertJsonPath('data.status', 'draft')
+            ->json('data.id');
+
+        $this->postJson("/api/expenses/{$id}/post")->assertUnprocessable();
+    }
+
+    public function test_draft_can_be_updated_posted_and_deleted_only_when_draft(): void
+    {
+        $id = $this->postJson('/api/expenses', $this->payload(['status' => 'draft']))->json('data.id');
+
+        $this->putJson("/api/expenses/{$id}", $this->payload(['amount' => 40, 'status' => 'draft']))
+            ->assertOk()
+            ->assertJsonPath('data.amount', '40.00');
+
+        $this->postJson("/api/expenses/{$id}/post")->assertOk()->assertJsonPath('data.status', 'posted');
+
+        $this->putJson("/api/expenses/{$id}", $this->payload())->assertUnprocessable();
+        $this->deleteJson("/api/expenses/{$id}")->assertUnprocessable();
+
+        $draftId = $this->postJson('/api/expenses', $this->payload(['status' => 'draft']))->json('data.id');
+        $this->deleteJson("/api/expenses/{$draftId}")->assertOk();
+    }
+
+    public function test_expense_type_in_use_is_deactivated_instead_of_deleted(): void
+    {
+        $type = ExpenseType::query()->where('name', 'كهرباء')->firstOrFail();
+        $this->postJson('/api/expenses', $this->payload(['expense_type_id' => $type->id]))->assertCreated();
+
+        $this->deleteJson("/api/expense-types/{$type->id}")
+            ->assertOk()
+            ->assertJsonPath('deactivated', true);
+        $this->assertFalse($type->fresh()->is_active);
+
+        $unused = $this->postJson('/api/expense-types', ['name' => 'صيانة'])->assertCreated()->json('data.id');
+        $this->deleteJson("/api/expense-types/{$unused}")->assertOk()->assertJsonPath('deactivated', false);
+        $this->assertNull(ExpenseType::query()->find($unused));
+    }
+
+    public function test_search_and_excel_attachment(): void
+    {
+        Storage::fake('attachments');
+
+        $id = $this->postJson('/api/expenses', $this->payload())->json('data.id');
+
+        $this->getJson('/api/expenses?q=INV-77')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/expenses?q=zzzz-none')->assertOk()->assertJsonCount(0, 'data');
+
+        $file = UploadedFile::fake()->create('sheet.xlsx', 10, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        $this->post('/api/attachments', [
+            'attachable_type' => 'expense',
+            'attachable_id' => $id,
+            'file' => $file,
+        ], ['Accept' => 'application/json'])->assertCreated();
+
+        $this->getJson('/api/expenses')->assertJsonPath('data.0.attachments_count', 1);
+    }
+}
