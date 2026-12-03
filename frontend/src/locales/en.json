@@ -768,7 +768,7 @@
       "view": "View sales",
       "manage": "Manage sales",
       "invoices": { "edit": "Edit posted sales invoices" },
-      "orders": { "edit": "Edit sales orders (no delete/convert)" }
+      "orders": { "edit": "Add, edit, and print sales orders (no delete/convert)" }
     },
     "expenses": { "view": "View expenses", "manage": "Manage expenses" },
     "quotes": { "view": "View price quotes", "manage": "Manage price quotes" },

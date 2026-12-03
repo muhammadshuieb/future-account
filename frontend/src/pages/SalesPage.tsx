@@ -113,7 +113,7 @@ export default function SalesPage() {
   const ordersOnly = canEditOrders && !canViewSales
   const canEditOrderStatus = (status: string) => status !== 'converted' && status !== 'cancelled'
   const [tab, setTab] = useQueryTab(SALES_TABS, ordersOnly ? 'orders' : 'invoices')
-  const canCreateCurrentTab = tab !== 'orders' || canManageSales
+  const canCreateCurrentTab = tab !== 'orders' || canEditOrders
   const qc = useQueryClient()
   const msg = useFormMessage()
   const search = useListSearch()

@@ -35,7 +35,7 @@ class SalesOrderController extends ApiController
 
     public function store(Request $request): JsonResponse
     {
-        $this->authorizePermission('sales.manage');
+        $this->authorizeAnyPermission(['sales.manage', 'sales.orders.edit']);
         $data = $this->validated($request);
 
         return $this->ok($this->sales->createOrder($data, $data['lines'], $request->user()), 201);

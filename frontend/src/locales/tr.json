@@ -762,7 +762,7 @@
       "view": "Satışı görüntüle",
       "manage": "Satışı yönet",
       "invoices": { "edit": "Onaylı satış faturalarını düzenle" },
-      "orders": { "edit": "Satış siparişlerini düzenle (silme/dönüştürme yok)" }
+      "orders": { "edit": "Satış siparişi ekle/düzenle/yazdır (silme/dönüştürme yok)" }
     },
     "expenses": { "view": "Giderleri görüntüle", "manage": "Giderleri yönet" },
     "quotes": { "view": "Fiyat tekliflerini görüntüle", "manage": "Fiyat tekliflerini yönet" },
