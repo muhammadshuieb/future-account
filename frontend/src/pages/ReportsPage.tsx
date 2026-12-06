@@ -669,7 +669,9 @@ export default function ReportsPage() {
 
             {tab === 'profit' && (
               <div className="space-y-2 rounded-lg bg-mist/60 p-4">
-                <p>المبيعات: {formatMoney(report.data.sales, base)}</p>
+                <p>إجمالي المبيعات: {formatMoney(report.data.sales_gross ?? report.data.sales, base)}</p>
+                <p>مرتجعات المبيعات: {formatMoney(report.data.sales_returns || 0, base)}</p>
+                <p>صافي المبيعات: {formatMoney(report.data.sales, base)}</p>
                 <p>تكلفة المبيعات: {formatMoney(report.data.cogs, base)}</p>
                 <p className="text-lg font-bold text-teal">مجمل الربح: {formatMoney(report.data.gross_profit, base)}</p>
               </div>

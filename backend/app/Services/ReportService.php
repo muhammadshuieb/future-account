@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Models\PurchaseInvoice;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceLine;
+use App\Models\SalesReturn;
 use App\Models\SalesReturnLine;
 use App\Models\StockLevel;
 use App\Models\StockMovement;
@@ -533,7 +534,12 @@ class ReportService
         $from = $sales['from'];
         $to = $sales['to'];
 
-        $cogs = JournalDetail::query()
+        $salesGross = round((float) $sales['total'], 2);
+        $salesReturns = $this->postedSalesReturnsBaseTotal($from, $to, $branchId);
+        $salesNet = round($salesGross - $salesReturns, 2);
+
+        // Net COGS: invoice postings debit 5101; posted returns credit it back.
+        $cogsAgg = JournalDetail::query()
             ->whereHas('account', fn ($q) => $q->where('code', '5101'))
             ->whereHas('journalEntry', function ($q) use ($from, $to, $branchId) {
                 $q->where('status', 'posted')
@@ -541,18 +547,45 @@ class ReportService
                     ->whereDate('entry_date', '<=', $to);
                 $this->scopeJournalBranch($q, $branchId);
             })
-            ->sum('debit');
+            ->selectRaw('COALESCE(SUM(debit),0) as debit, COALESCE(SUM(credit),0) as credit')
+            ->first();
 
-        $gross = round($sales['total'] - (float) $cogs, 2);
+        $cogs = round((float) ($cogsAgg->debit ?? 0) - (float) ($cogsAgg->credit ?? 0), 2);
+        $gross = round($salesNet - $cogs, 2);
 
         return [
             'from' => $from,
             'to' => $to,
             'branch_id' => $branchId,
-            'sales' => $sales['total'],
-            'cogs' => round((float) $cogs, 2),
+            'sales_gross' => $salesGross,
+            'sales_returns' => $salesReturns,
+            // `sales` is net of posted returns (actual sold value for the period).
+            'sales' => $salesNet,
+            'cogs' => $cogs,
             'gross_profit' => $gross,
         ];
+    }
+
+    protected function postedSalesReturnsBaseTotal(string $from, string $to, ?int $branchId = null): float
+    {
+        $returns = SalesReturn::query()
+            ->where('status', 'posted')
+            ->whereDate('return_date', '>=', $from)
+            ->whereDate('return_date', '<=', $to)
+            ->when($branchId, function ($q) use ($branchId) {
+                $q->where(function ($inner) use ($branchId) {
+                    $inner->whereIn(
+                        'warehouse_id',
+                        Warehouse::query()->where('branch_id', $branchId)->select('id'),
+                    )->orWhereIn(
+                        'sales_invoice_id',
+                        SalesInvoice::query()->where('branch_id', $branchId)->select('id'),
+                    );
+                });
+            })
+            ->get(['base_amount', 'total']);
+
+        return round((float) $returns->sum(fn (SalesReturn $r) => (float) ($r->base_amount ?: $r->total)), 2);
     }
 
     /**
