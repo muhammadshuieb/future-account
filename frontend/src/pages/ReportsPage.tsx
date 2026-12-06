@@ -13,6 +13,7 @@ import ExcelExportButton from '@/components/ExcelExportButton'
 import PdfExportButton from '@/components/PdfExportButton'
 import { buildDocumentBaseName } from '@/lib/documentFileName'
 import { formatWhatsAppPeriod, statementMessageDetails } from '@/lib/whatsappDraft'
+import SearchableSelect from '@/components/SearchableSelect'
 import { Button, EmptyState, Field, LoadingBlock, PageHeader, Panel, StatTile, Tabs, formatMoney, formatQuantity, inputClass } from '@/components/ui'
 import { productLabel } from '@/lib/productLabel'
 import { useAuth } from '@/context/AuthContext'
@@ -355,23 +356,31 @@ export default function ReportsPage() {
           </Field>
         )}
         {tab === 'product-movement' && (
-          <Field label="الصنف">
-            <select className={inputClass} value={productId} onChange={(e) => setProductId(e.target.value)}>
-              <option value="">اختر صنفاً</option>
-              {(products.data || []).map((p: { id: number; name: string; sku: string; brand?: string; model?: string }) => (
-                <option key={p.id} value={p.id}>{p.sku} — {productLabel(p)}</option>
-              ))}
-            </select>
+          <Field label="الصنف" hint={t('common.typeToSearchHint', { count: (products.data || []).length || 2 })}>
+            <SearchableSelect
+              value={productId}
+              onChange={setProductId}
+              required
+              options={(products.data || []).map((p: { id: number; name: string; sku: string; brand?: string; model?: string }) => ({
+                value: String(p.id),
+                label: `${p.sku} — ${productLabel(p)}`,
+              }))}
+              placeholder="اختر صنفاً"
+            />
           </Field>
         )}
         {tab === 'general-ledger' && (
-          <Field label={t('reports.selectAccount')}>
-            <select className={inputClass} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-              <option value="">{t('reports.selectAccount')}</option>
-              {(accounts.data || []).filter((a) => !a.is_group).map((a) => (
-                <option key={a.id} value={a.id}>{a.code} — {a.name}</option>
-              ))}
-            </select>
+          <Field label={t('reports.selectAccount')} hint={t('common.typeToSearchHint', { count: (accounts.data || []).filter((a) => !a.is_group).length || 2 })}>
+            <SearchableSelect
+              value={accountId}
+              onChange={setAccountId}
+              required
+              options={(accounts.data || []).filter((a) => !a.is_group).map((a) => ({
+                value: String(a.id),
+                label: `${a.code} — ${a.name}`,
+              }))}
+              placeholder={t('reports.selectAccount')}
+            />
           </Field>
         )}
       </div>
