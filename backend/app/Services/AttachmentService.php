@@ -18,6 +18,15 @@ use Illuminate\Validation\ValidationException;
 
 class AttachmentService
 {
+    /** Max upload size in bytes (matches nginx client_max_body_size). */
+    public const MAX_BYTES = 20 * 1024 * 1024;
+
+    /** Long-edge cap for stored images — sharp enough for receipts/docs. */
+    public const IMAGE_MAX_EDGE = 3200;
+
+    /** JPEG/WebP encode quality (0–100). High to avoid visible loss. */
+    public const IMAGE_QUALITY = 90;
+
     /** @var array<string, class-string<Model>> */
     public const TYPE_MAP = [
         'sales_invoice' => SalesInvoice::class,
@@ -104,6 +113,8 @@ class AttachmentService
     public function store(Model $attachable, UploadedFile $file, User $user): Attachment
     {
         $this->assertValidFile($file);
+        $file = $this->optimizeImageIfNeeded($file);
+        $this->assertValidFile($file);
 
         $disk = 'attachments';
         $dir = class_basename($attachable).'/'.$attachable->getKey();
@@ -133,10 +144,9 @@ class AttachmentService
 
     protected function assertValidFile(UploadedFile $file): void
     {
-        $maxBytes = 5 * 1024 * 1024;
-        if ($file->getSize() > $maxBytes) {
+        if (($file->getSize() ?: 0) > self::MAX_BYTES) {
             throw ValidationException::withMessages([
-                'file' => ['حجم الملف يجب ألا يتجاوز 5 ميغابايت.'],
+                'file' => ['حجم الملف يجب ألا يتجاوز 20 ميغابايت.'],
             ]);
         }
 
@@ -154,5 +164,134 @@ class AttachmentService
                 'file' => ['يُسمح بصور JPG/PNG/WebP أو ملفات PDF أو Excel فقط.'],
             ]);
         }
+    }
+
+    /**
+     * Downscale / re-encode large images with GD while keeping high visual quality.
+     * Non-images and tiny images are returned unchanged.
+     */
+    protected function optimizeImageIfNeeded(UploadedFile $file): UploadedFile
+    {
+        if (! extension_loaded('gd') || ! function_exists('imagecreatetruecolor')) {
+            return $file;
+        }
+
+        $mime = strtolower((string) ($file->getMimeType() ?: $file->getClientMimeType() ?: ''));
+        $ext = strtolower($file->getClientOriginalExtension());
+        $isJpeg = in_array($mime, ['image/jpeg', 'image/jpg'], true) || in_array($ext, ['jpg', 'jpeg'], true);
+        $isPng = $mime === 'image/png' || $ext === 'png';
+        $isWebp = $mime === 'image/webp' || $ext === 'webp';
+
+        if (! $isJpeg && ! $isPng && ! $isWebp) {
+            return $file;
+        }
+
+        $path = $file->getRealPath();
+        if (! $path || ! is_readable($path)) {
+            return $file;
+        }
+
+        $info = @getimagesize($path);
+        if (! $info || empty($info[0]) || empty($info[1])) {
+            return $file;
+        }
+
+        $width = (int) $info[0];
+        $height = (int) $info[1];
+        $longEdge = max($width, $height);
+        $size = (int) ($file->getSize() ?: 0);
+        $needsResize = $longEdge > self::IMAGE_MAX_EDGE;
+        $needsCompress = $size > (2 * 1024 * 1024) || $needsResize;
+
+        if (! $needsCompress) {
+            return $file;
+        }
+
+        // Large truecolor buffers need headroom beyond the default 128M CLI limit.
+        $currentLimit = ini_get('memory_limit');
+        if (is_string($currentLimit) && $currentLimit !== '' && $currentLimit !== '-1') {
+            @ini_set('memory_limit', '256M');
+        }
+
+        $source = match (true) {
+            $isJpeg => @imagecreatefromjpeg($path),
+            $isPng => @imagecreatefrompng($path),
+            $isWebp && function_exists('imagecreatefromwebp') => @imagecreatefromwebp($path),
+            default => false,
+        };
+
+        if ($source === false) {
+            return $file;
+        }
+
+        $scale = $needsResize ? (self::IMAGE_MAX_EDGE / $longEdge) : 1.0;
+        $newW = max(1, (int) round($width * $scale));
+        $newH = max(1, (int) round($height * $scale));
+
+        $canvas = imagecreatetruecolor($newW, $newH);
+        if ($canvas === false) {
+            imagedestroy($source);
+
+            return $file;
+        }
+
+        // Preserve PNG transparency when keeping PNG; JPEG path fills white.
+        $keepPng = $isPng && $size <= (6 * 1024 * 1024) && ! $needsResize;
+        if ($keepPng) {
+            imagealphablending($canvas, false);
+            imagesavealpha($canvas, true);
+            $transparent = imagecolorallocatealpha($canvas, 0, 0, 0, 127);
+            imagefilledrectangle($canvas, 0, 0, $newW, $newH, $transparent);
+        } else {
+            $white = imagecolorallocate($canvas, 255, 255, 255);
+            imagefilledrectangle($canvas, 0, 0, $newW, $newH, $white);
+        }
+
+        imagecopyresampled($canvas, $source, 0, 0, 0, 0, $newW, $newH, $width, $height);
+        imagedestroy($source);
+
+        $tmp = tempnam(sys_get_temp_dir(), 'attimg');
+        if ($tmp === false) {
+            imagedestroy($canvas);
+
+            return $file;
+        }
+
+        $outName = $file->getClientOriginalName();
+        $outMime = $mime;
+
+        if ($keepPng) {
+            imagepng($canvas, $tmp, 6);
+            $outMime = 'image/png';
+            if (! str_ends_with(strtolower($outName), '.png')) {
+                $outName = preg_replace('/\.[^.]+$/', '', $outName).'.png';
+            }
+        } elseif ($isWebp && function_exists('imagewebp')) {
+            imagewebp($canvas, $tmp, self::IMAGE_QUALITY);
+            $outMime = 'image/webp';
+            $outName = preg_replace('/\.[^.]+$/', '', $outName).'.webp';
+        } else {
+            imagejpeg($canvas, $tmp, self::IMAGE_QUALITY);
+            $outMime = 'image/jpeg';
+            $outName = preg_replace('/\.[^.]+$/', '', $outName).'.jpg';
+        }
+
+        imagedestroy($canvas);
+
+        $optimizedSize = filesize($tmp) ?: 0;
+        // Keep original if optimization somehow grew the file and we did not need a resize.
+        if ($optimizedSize <= 0 || ($optimizedSize >= $size && ! $needsResize)) {
+            @unlink($tmp);
+
+            return $file;
+        }
+
+        return new UploadedFile(
+            $tmp,
+            is_string($outName) ? $outName : 'image.jpg',
+            $outMime,
+            null,
+            true,
+        );
     }
 }

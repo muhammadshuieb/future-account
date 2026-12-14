@@ -38,7 +38,8 @@ class AttachmentController extends ApiController
         $data = $request->validate([
             'attachable_type' => ['required', 'string'],
             'attachable_id' => ['required', 'integer'],
-            'file' => ['required', 'file', 'max:5120'],
+            // 20MB — images are compressed client/server-side; matches nginx body limit.
+            'file' => ['required', 'file', 'max:20480'],
         ]);
 
         $type = $this->attachments->resolveType($data['attachable_type']);

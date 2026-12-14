@@ -249,4 +249,58 @@ class FinanceDocumentFeaturesTest extends TestCase
             'file' => UploadedFile::fake()->image('x.png'),
         ], ['Accept' => 'application/json'])->assertForbidden();
     }
+
+    public function test_large_image_attachment_is_downscaled_server_side(): void
+    {
+        if (! extension_loaded('gd')) {
+            $this->markTestSkipped('GD extension required');
+        }
+
+        @ini_set('memory_limit', '256M');
+        Storage::fake('attachments');
+
+        $user = User::factory()->create(['is_active' => true]);
+        $user->assignRole('admin');
+        Sanctum::actingAs($user);
+
+        $warehouse = Warehouse::query()->where('code', 'WH-01')->firstOrFail();
+        $supplier = Supplier::query()->where('code', 'SUP-001')->firstOrFail();
+        $product = Product::query()->where('sku', 'PRD-002')->firstOrFail();
+
+        $invoiceId = $this->postJson('/api/purchase-invoices', [
+            'invoice_date' => now()->toDateString(),
+            'supplier_id' => $supplier->id,
+            'warehouse_id' => $warehouse->id,
+            'payment_type' => 'credit',
+            'status' => 'draft',
+            'lines' => [['product_id' => $product->id, 'quantity' => 1, 'unit_cost' => 50, 'tax_rate' => 0]],
+        ])->json('data.id');
+
+        $srcW = 3600;
+        $srcH = 2400;
+        $tmp = tempnam(sys_get_temp_dir(), 'bigimg').'.jpg';
+        $img = imagecreatetruecolor($srcW, $srcH);
+        $bg = imagecolorallocate($img, 230, 230, 230);
+        imagefilledrectangle($img, 0, 0, $srcW - 1, $srcH - 1, $bg);
+        $ink = imagecolorallocate($img, 40, 40, 40);
+        imagerectangle($img, 20, 20, $srcW - 20, $srcH - 20, $ink);
+        imagejpeg($img, $tmp, 90);
+        imagedestroy($img);
+
+        $upload = $this->post('/api/attachments', [
+            'attachable_type' => 'purchase_invoice',
+            'attachable_id' => $invoiceId,
+            'file' => new UploadedFile($tmp, 'big-receipt.jpg', 'image/jpeg', null, true),
+        ], ['Accept' => 'application/json']);
+
+        $upload->assertCreated();
+        $attachment = Attachment::query()->latest('id')->firstOrFail();
+        $this->assertLessThanOrEqual(20 * 1024 * 1024, (int) $attachment->size);
+
+        $stored = Storage::disk('attachments')->path($attachment->path);
+        $info = getimagesize($stored);
+        $this->assertNotFalse($info);
+        $this->assertLessThanOrEqual(3200, max((int) $info[0], (int) $info[1]));
+        $this->assertGreaterThan(2000, max((int) $info[0], (int) $info[1]));
+    }
 }

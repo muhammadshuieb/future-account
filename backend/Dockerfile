@@ -10,6 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install pdo_pgsql pgsql zip bcmath gd \
     && echo 'date.timezone=Asia/Damascus' > /usr/local/etc/php/conf.d/99-timezone.ini \
+    && printf 'upload_max_filesize=25M\npost_max_size=25M\n' > /usr/local/etc/php/conf.d/99-uploads.ini \
     && rm -rf /var/lib/apt/lists/*
 
 # Install rclone for Google Drive backups
