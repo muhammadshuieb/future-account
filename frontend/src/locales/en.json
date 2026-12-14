@@ -490,7 +490,18 @@
     "activateType": "Activate",
     "deactivateType": "Deactivate",
     "referenceHint": "Invoice or statement number (optional)",
-    "descriptionHint": "Expense description"
+    "descriptionHint": "Expense description",
+    "summaryByType": "Summary by type",
+    "details": "Details",
+    "movementCount": "Count",
+    "baseTotal": "Total (base)",
+    "currencyBreakdown": "By currency",
+    "allPeriods": "All periods",
+    "printPreviewHint": "Expenses print preview — summary and details",
+    "loadFailed": "Could not load expenses",
+    "noPermission": "You do not have permission to view expenses",
+    "confirmDeletePosted": "Delete this posted expense? Its journal will be voided and cash restored.",
+    "confirmEditPosted": "Editing a posted expense will void its journal and re-post after save."
   },
   "profitDistributions": {
     "title": "Profit Distributions",

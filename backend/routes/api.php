@@ -298,6 +298,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('expense-types/{expenseType}', [ExpenseTypeController::class, 'destroy']);
 
     Route::get('expenses', [ExpenseController::class, 'index']);
+    Route::get('expenses/summary', [ExpenseController::class, 'summary']);
     Route::post('expenses', [ExpenseController::class, 'store']);
     Route::get('expenses/{expense}', [ExpenseController::class, 'show']);
     Route::put('expenses/{expense}', [ExpenseController::class, 'update']);

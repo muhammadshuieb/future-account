@@ -6,7 +6,9 @@ use App\Models\Account;
 use App\Models\CashBox;
 use App\Models\Expense;
 use App\Models\ExpenseType;
+use App\Models\JournalEntry;
 use App\Models\User;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -79,19 +81,27 @@ class ExpenseService
 
     public function update(Expense $expense, array $data, User $user): Expense
     {
-        if ($expense->status !== 'draft') {
-            throw ValidationException::withMessages([
-                'status' => ['يمكن تعديل المسودات فقط.'],
-            ]);
-        }
-
         return DB::transaction(function () use ($expense, $data, $user) {
+            $expense = Expense::query()->lockForUpdate()->findOrFail($expense->id);
+
+            if ($expense->status === 'posted') {
+                $this->unpost($expense, $user);
+                $expense = $expense->fresh();
+            }
+
+            if ($expense->status !== 'draft') {
+                throw ValidationException::withMessages([
+                    'status' => ['يمكن تعديل المسودات فقط.'],
+                ]);
+            }
+
             $merged = array_merge([
                 'expense_date' => $expense->expense_date?->toDateString(),
                 'expense_type_id' => $expense->expense_type_id,
                 'cash_box_id' => $expense->cash_box_id,
                 'amount' => $expense->amount,
                 'currency' => $expense->currency,
+                'exchange_rate' => $expense->exchange_rate,
                 'reference_number' => $expense->reference_number,
                 'description' => $expense->description,
                 'notes' => $expense->notes,
@@ -174,21 +184,119 @@ class ExpenseService
         });
     }
 
-    public function delete(Expense $expense): void
+    public function delete(Expense $expense, ?User $user = null): void
     {
-        if ($expense->status !== 'draft') {
-            throw ValidationException::withMessages([
-                'status' => ['يمكن حذف المسودات فقط.'],
-            ]);
+        DB::transaction(function () use ($expense, $user) {
+            $expense = Expense::query()->lockForUpdate()->findOrFail($expense->id);
+
+            if ($expense->status === 'posted') {
+                $actor = $user ?: User::query()->find($expense->created_by);
+                if (! $actor) {
+                    throw ValidationException::withMessages([
+                        'status' => ['تعذر إلغاء ترحيل المصروف قبل الحذف.'],
+                    ]);
+                }
+                $this->unpost($expense, $actor);
+                $expense = $expense->fresh();
+            }
+
+            if ($expense->status !== 'draft') {
+                throw ValidationException::withMessages([
+                    'status' => ['يمكن حذف المسودات فقط.'],
+                ]);
+            }
+
+            if ($expense->journal_entry_id) {
+                throw ValidationException::withMessages([
+                    'status' => ['لا يمكن حذف مصروف مرتبط بقيد محاسبي.'],
+                ]);
+            }
+
+            $expense->delete();
+        });
+    }
+
+    /**
+     * Reverse a posted expense: void its journal and return it to draft.
+     * Cash-box balance recalculates from posted expenses only.
+     */
+    public function unpost(Expense $expense, User $user): Expense
+    {
+        if ($expense->status !== 'posted') {
+            return $this->loadRelations($expense);
         }
 
-        if ($expense->journal_entry_id) {
-            throw ValidationException::withMessages([
-                'status' => ['لا يمكن حذف مصروف مرتبط بقيد محاسبي.'],
+        return DB::transaction(function () use ($expense, $user) {
+            $expense = Expense::query()->lockForUpdate()->findOrFail($expense->id);
+            if ($expense->status !== 'posted') {
+                return $this->loadRelations($expense);
+            }
+
+            if ($expense->journal_entry_id) {
+                $entry = JournalEntry::query()->find($expense->journal_entry_id);
+                if ($entry && $entry->status === 'posted') {
+                    $this->journals->void($entry);
+                }
+            }
+
+            $expense->update([
+                'status' => 'draft',
+                'journal_entry_id' => null,
             ]);
+
+            $this->audit->log($user, 'expense.unposted', $expense);
+
+            return $this->loadRelations($expense->fresh());
+        });
+    }
+
+    /**
+     * Aggregate posted expenses by type (base currency), optional date filter.
+     *
+     * @return list<array{expense_type_id:?int, type_name:string, count:int, base_total:float, currencies:list<array{currency:string, total:float}>}>
+     */
+    public function summaryByType(?string $from = null, ?string $to = null): array
+    {
+        $query = Expense::query()
+            ->with('expenseType')
+            ->where('status', 'posted');
+
+        if ($from) {
+            $query->whereDate('expense_date', '>=', $from);
+        }
+        if ($to) {
+            $query->whereDate('expense_date', '<=', $to);
         }
 
-        $expense->delete();
+        /** @var Collection<int, Expense> $rows */
+        $rows = $query->orderBy('id')->get();
+
+        $grouped = $rows->groupBy(fn (Expense $e) => (string) ($e->expense_type_id ?? 0));
+
+        $out = [];
+        foreach ($grouped as $typeId => $items) {
+            /** @var Collection<int, Expense> $items */
+            $first = $items->first();
+            $byCurrency = $items->groupBy(fn (Expense $e) => strtoupper((string) $e->currency))
+                ->map(fn (Collection $c, string $currency) => [
+                    'currency' => $currency,
+                    'total' => round((float) $c->sum(fn (Expense $e) => (float) $e->amount), 2),
+                ])
+                ->values()
+                ->all();
+
+            $out[] = [
+                'expense_type_id' => $typeId === '0' ? null : (int) $typeId,
+                'type_name' => $first?->expenseType?->name ?? '—',
+                'count' => $items->count(),
+                'base_total' => round((float) $items->sum(fn (Expense $e) => (float) ($e->base_amount ?: $e->amount)), 2),
+                'currencies' => $byCurrency,
+            ];
+        }
+
+        usort($out, fn ($a, $b) => $b['base_total'] <=> $a['base_total'] ?: strcmp($a['type_name'], $b['type_name']));
+
+        return $out;
     }
 
     /**

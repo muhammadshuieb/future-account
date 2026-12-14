@@ -50,6 +50,27 @@ class ExpenseController extends ApiController
         return $this->ok($query->get());
     }
 
+    public function summary(Request $request): JsonResponse
+    {
+        $this->authorizePermission('expenses.view');
+        $data = $request->validate([
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date'],
+        ]);
+
+        $rows = $this->expenses->summaryByType($data['from'] ?? null, $data['to'] ?? null);
+        $baseTotal = round(array_sum(array_column($rows, 'base_total')), 2);
+
+        return $this->ok([
+            'from' => $data['from'] ?? null,
+            'to' => $data['to'] ?? null,
+            'currency' => app(\App\Services\CurrencyService::class)->baseCurrency(),
+            'rows' => $rows,
+            'base_total' => $baseTotal,
+            'count' => array_sum(array_column($rows, 'count')),
+        ]);
+    }
+
     public function show(Expense $expense): JsonResponse
     {
         $this->authorizePermission('expenses.view');
@@ -85,7 +106,7 @@ class ExpenseController extends ApiController
     public function destroy(Expense $expense): JsonResponse
     {
         $this->authorizePermission('expenses.manage');
-        $this->expenses->delete($expense);
+        $this->expenses->delete($expense, request()->user());
 
         return response()->json(['message' => 'تم حذف المصروف.']);
     }

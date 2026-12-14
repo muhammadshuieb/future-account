@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { Printer } from 'lucide-react'
 import api from '@/lib/api'
-import { todayYmd } from '@/lib/dates'
+import { todayYmd, yearStartYmd } from '@/lib/dates'
 import { documentStatusLabel } from '@/lib/statusLabels'
 import { useAuth } from '@/context/AuthContext'
 import { useListSearch } from '@/lib/useListSearch'
+import { openPrintPopup } from '@/lib/printPopup'
 import AttachmentPanel, { AttachmentIcon, PendingAttachmentField, uploadAttachment } from '@/components/AttachmentPanel'
 import type { CurrencyOption } from '@/components/CurrencyFields'
+import ExcelExportButton from '@/components/ExcelExportButton'
 import {
   Button,
   EmptyState,
@@ -44,6 +47,7 @@ type ExpenseRow = {
   amount: number
   currency: string
   exchange_rate?: number
+  base_amount?: number
   reference_number?: string | null
   description?: string | null
   status: string
@@ -52,6 +56,23 @@ type ExpenseRow = {
   cash_box?: CashBox | null
   expense_type_id?: number
   cash_box_id?: number
+}
+
+type SummaryRow = {
+  expense_type_id?: number | null
+  type_name: string
+  count: number
+  base_total: number
+  currencies: { currency: string; total: number }[]
+}
+
+type SummaryPayload = {
+  from?: string | null
+  to?: string | null
+  currency: string
+  rows: SummaryRow[]
+  base_total: number
+  count: number
 }
 
 const emptyForm = () => ({
@@ -73,6 +94,8 @@ export default function ExpensesPage() {
   const qc = useQueryClient()
   const msg = useFormMessage()
   const search = useListSearch()
+  const [from, setFrom] = useState(yearStartYmd)
+  const [to, setTo] = useState(todayYmd)
   const [modal, setModal] = useState<'create' | 'view' | 'types' | null>(null)
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [form, setForm] = useState(emptyForm)
@@ -82,9 +105,20 @@ export default function ExpensesPage() {
   const [renamingTypeId, setRenamingTypeId] = useState<number | null>(null)
   const [renameValue, setRenameValue] = useState('')
 
+  const listParams = useMemo(() => ({
+    ...search.params,
+    ...(from ? { from } : {}),
+    ...(to ? { to } : {}),
+  }), [search.params, from, to])
+
   const expenses = useQuery({
-    queryKey: ['expenses', search.debouncedQ],
-    queryFn: async () => (await api.get('/expenses', { params: search.params })).data.data as ExpenseRow[],
+    queryKey: ['expenses', listParams],
+    queryFn: async () => (await api.get('/expenses', { params: listParams })).data.data as ExpenseRow[],
+  })
+  const summary = useQuery({
+    queryKey: ['expenses-summary', from, to],
+    queryFn: async () =>
+      (await api.get('/expenses/summary', { params: { from: from || undefined, to: to || undefined } })).data.data as SummaryPayload,
   })
   const types = useQuery({
     queryKey: ['expense-types'],
@@ -111,7 +145,7 @@ export default function ExpensesPage() {
   })
 
   const currencyList = currencies.data?.currencies || []
-  const baseCurrency = currencies.data?.base_currency || 'USD'
+  const baseCurrency = currencies.data?.base_currency || summary.data?.currency || 'USD'
   const boxesForCurrency = useMemo(
     () => (cashBoxes.data || []).filter((b) => (b.currency || 'USD').toUpperCase() === form.currency.toUpperCase()),
     [cashBoxes.data, form.currency],
@@ -133,7 +167,9 @@ export default function ExpensesPage() {
 
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: ['expenses'] })
+    void qc.invalidateQueries({ queryKey: ['expenses-summary'] })
     void qc.invalidateQueries({ queryKey: ['expense-types'] })
+    void qc.invalidateQueries({ queryKey: ['cash-boxes'] })
   }
 
   const closeModal = () => {
@@ -159,6 +195,7 @@ export default function ExpensesPage() {
   }
 
   const openEdit = (row: ExpenseRow) => {
+    if (row.status === 'posted' && !window.confirm(t('expenses.confirmEditPosted'))) return
     setForm({
       expense_date: String(row.expense_date).slice(0, 10),
       expense_type_id: String(row.expense_type_id ?? row.expense_type?.id ?? ''),
@@ -168,7 +205,7 @@ export default function ExpensesPage() {
       exchange_rate: String(row.exchange_rate ?? '1'),
       reference_number: row.reference_number || '',
       description: row.description || '',
-      status: 'draft',
+      status: row.status === 'posted' ? 'posted' : 'draft',
     })
     setPendingAttachment(null)
     setSelectedId(null)
@@ -179,6 +216,22 @@ export default function ExpensesPage() {
   const openView = (row: ExpenseRow) => {
     setSelectedId(row.id)
     setModal('view')
+  }
+
+  const askDelete = (row: ExpenseRow) => {
+    const ok = window.confirm(
+      row.status === 'posted' ? t('expenses.confirmDeletePosted') : t('common.confirmDelete'),
+    )
+    if (ok) deleteExpense.mutate(row.id)
+  }
+
+  const printList = () => {
+    const qs = new URLSearchParams()
+    if (from) qs.set('from', from)
+    if (to) qs.set('to', to)
+    if (search.debouncedQ) qs.set('q', search.debouncedQ)
+    const q = qs.toString()
+    openPrintPopup(`/print/expenses${q ? `?${q}` : ''}`)
   }
 
   const save = useMutation({
@@ -252,6 +305,7 @@ export default function ExpensesPage() {
 
   const rows = expenses.data || []
   const viewData = detail.data
+  const summaryRows = summary.data?.rows || []
 
   return (
     <div className="page-layout">
@@ -265,6 +319,14 @@ export default function ExpensesPage() {
               onChange={search.setQ}
               placeholder={t('expenses.searchPlaceholder')}
             />
+            <ExcelExportButton
+              path="/exports/expenses"
+              params={{ from, to, q: search.debouncedQ || undefined }}
+              fileName={`expenses-${from || 'all'}-${to || 'all'}`}
+            />
+            <Button variant="secondary" onClick={printList}>
+              <Printer size={16} /> {t('common.print')}
+            </Button>
             {canManage && (
               <>
                 <Button variant="secondary" onClick={() => setModal('types')}>{t('expenses.manageTypes')}</Button>
@@ -277,6 +339,56 @@ export default function ExpensesPage() {
       <Msg message={msg.message} error={msg.error} />
 
       <Panel>
+        <div className="print-hide flex flex-wrap gap-3 border-b border-black/5 px-4 py-3">
+          <Field label={t('settings.from')}>
+            <input type="date" className={inputClass} value={from} onChange={(e) => setFrom(e.target.value)} />
+          </Field>
+          <Field label={t('settings.to')}>
+            <input type="date" className={inputClass} value={to} onChange={(e) => setTo(e.target.value)} />
+          </Field>
+        </div>
+      </Panel>
+
+      <Panel>
+        <div className="border-b border-black/5 px-4 py-3">
+          <h2 className="font-semibold">{t('expenses.summaryByType')}</h2>
+          <p className="mt-1 text-xs text-black/55">
+            {summary.data
+              ? `${t('common.total')}: ${formatMoney(summary.data.base_total, baseCurrency)} — ${summary.data.count}`
+              : t('common.loading')}
+          </p>
+        </div>
+        <div className="table-wrap">
+          <table className="data-table text-sm">
+            <thead>
+              <tr>
+                <th>{t('expenses.type')}</th>
+                <th>{t('expenses.movementCount')}</th>
+                <th>{t('expenses.baseTotal')}</th>
+                <th>{t('expenses.currencyBreakdown')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {summaryRows.map((row) => (
+                <tr key={`${row.expense_type_id ?? 'none'}-${row.type_name}`}>
+                  <td className="font-medium">{row.type_name}</td>
+                  <td className="tabular-nums">{row.count}</td>
+                  <td className="tabular-nums font-medium">{formatMoney(row.base_total, baseCurrency)}</td>
+                  <td className="text-black/70">
+                    {row.currencies.map((c) => formatMoney(c.total, c.currency)).join(' · ') || '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {!summary.isLoading && summaryRows.length === 0 && (
+          <EmptyState title={t('expenses.empty')} />
+        )}
+      </Panel>
+
+      <Panel>
+        <div className="border-b border-black/5 px-4 py-3 font-semibold">{t('expenses.details')}</div>
         <div className="table-wrap">
           <table className="data-table text-sm">
             <thead>
@@ -308,7 +420,7 @@ export default function ExpensesPage() {
                   <td>{documentStatusLabel(row.status)}</td>
                   <td>
                     <TableActions>
-                      {canManage && row.status === 'draft' && (
+                      {canManage && (
                         <button type="button" className="text-xs text-teal" onClick={(e) => { e.stopPropagation(); openEdit(row) }}>
                           {t('common.edit')}
                         </button>
@@ -318,13 +430,13 @@ export default function ExpensesPage() {
                           {t('common.post')}
                         </button>
                       )}
-                      {canManage && row.status === 'draft' && (
+                      {canManage && (
                         <button
                           type="button"
                           className="text-xs text-rose-600"
                           onClick={(e) => {
                             e.stopPropagation()
-                            if (window.confirm(t('common.confirmDelete'))) deleteExpense.mutate(row.id)
+                            askDelete(row)
                           }}
                         >
                           {t('common.delete')}
@@ -420,7 +532,19 @@ export default function ExpensesPage() {
         onClose={closeModal}
         title={viewData?.expense_number || t('expenses.title')}
         size="lg"
-        footer={<Button variant="secondary" onClick={closeModal}>{t('common.close')}</Button>}
+        footer={(
+          <>
+            {canManage && viewData && (
+              <>
+                <Button variant="secondary" onClick={() => openEdit(viewData)}>{t('common.edit')}</Button>
+                <Button variant="danger" disabled={deleteExpense.isPending} onClick={() => askDelete(viewData)}>
+                  {t('common.delete')}
+                </Button>
+              </>
+            )}
+            <Button variant="secondary" onClick={closeModal}>{t('common.close')}</Button>
+          </>
+        )}
       >
         {detail.isLoading || !viewData ? (
           <p>{t('common.loading')}</p>

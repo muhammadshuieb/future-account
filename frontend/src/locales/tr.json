@@ -488,7 +488,18 @@
     "activateType": "Etkinleştir",
     "deactivateType": "Devre dışı bırak",
     "referenceHint": "Fatura veya ekstre numarası (isteğe bağlı)",
-    "descriptionHint": "Gider açıklaması"
+    "descriptionHint": "Gider açıklaması",
+    "summaryByType": "Türe göre özet",
+    "details": "Detaylar",
+    "movementCount": "Hareket sayısı",
+    "baseTotal": "Toplam (baz)",
+    "currencyBreakdown": "Para birimi kırılımı",
+    "allPeriods": "Tüm dönemler",
+    "printPreviewHint": "Gider yazdırma önizlemesi — özet ve detaylar",
+    "loadFailed": "Giderler yüklenemedi",
+    "noPermission": "Giderleri görüntüleme yetkiniz yok",
+    "confirmDeletePosted": "Bu muhasebeleşmiş gider silinsin mi? Yevmiye iptal edilir ve tutar kasaya iade edilir.",
+    "confirmEditPosted": "Muhasebeleşmiş gideri düzenlemek yevmiyeyi iptal eder ve kayıttan sonra yeniden muhasebeleştirir."
   },
   "profitDistributions": {
     "title": "Kâr Dağıtımı",

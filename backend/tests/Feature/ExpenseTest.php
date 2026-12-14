@@ -127,11 +127,63 @@ class ExpenseTest extends TestCase
 
         $this->postJson("/api/expenses/{$id}/post")->assertOk()->assertJsonPath('data.status', 'posted');
 
-        $this->putJson("/api/expenses/{$id}", $this->payload())->assertUnprocessable();
-        $this->deleteJson("/api/expenses/{$id}")->assertUnprocessable();
+        $this->putJson("/api/expenses/{$id}", $this->payload(['amount' => 55, 'status' => 'posted']))
+            ->assertOk()
+            ->assertJsonPath('data.status', 'posted')
+            ->assertJsonPath('data.amount', '55.00');
+
+        $box = collect($this->getJson('/api/cash-boxes')->json('data'))->firstWhere('id', $this->usdBox->id);
+        $this->assertEquals(945.0, (float) $box['balance']);
+
+        $this->deleteJson("/api/expenses/{$id}")->assertOk();
+        $this->assertNull(Expense::query()->find($id));
+
+        $boxAfter = collect($this->getJson('/api/cash-boxes')->json('data'))->firstWhere('id', $this->usdBox->id);
+        $this->assertEquals(1000.0, (float) $boxAfter['balance']);
 
         $draftId = $this->postJson('/api/expenses', $this->payload(['status' => 'draft']))->json('data.id');
         $this->deleteJson("/api/expenses/{$draftId}")->assertOk();
+    }
+
+    public function test_summary_groups_posted_expenses_by_type(): void
+    {
+        $general = ExpenseType::query()->where('name', 'عامة')->value('id');
+        $electric = ExpenseType::query()->where('name', 'كهرباء')->value('id');
+
+        $this->postJson('/api/expenses', $this->payload(['expense_type_id' => $general, 'amount' => 100]))->assertCreated();
+        $this->postJson('/api/expenses', $this->payload(['expense_type_id' => $general, 'amount' => 50]))->assertCreated();
+        $this->postJson('/api/expenses', $this->payload(['expense_type_id' => $electric, 'amount' => 20]))->assertCreated();
+        $this->postJson('/api/expenses', $this->payload([
+            'expense_type_id' => $electric,
+            'amount' => 99,
+            'status' => 'draft',
+        ]))->assertCreated();
+
+        $summary = $this->getJson('/api/expenses/summary')->assertOk()->json('data');
+        $this->assertEquals(170.0, (float) $summary['base_total']);
+        $this->assertEquals(3, (int) $summary['count']);
+        $this->assertCount(2, $summary['rows']);
+        $this->assertSame('عامة', $summary['rows'][0]['type_name']);
+        $this->assertEquals(150.0, (float) $summary['rows'][0]['base_total']);
+    }
+
+    public function test_expenses_excel_export_includes_summary_sheet(): void
+    {
+        $this->postJson('/api/expenses', $this->payload(['amount' => 25]))->assertCreated();
+
+        $response = $this->get('/api/exports/expenses');
+        $response->assertOk();
+        $this->assertStringContainsString(
+            'spreadsheetml.sheet',
+            (string) $response->headers->get('content-type'),
+        );
+
+        $tmp = tempnam(sys_get_temp_dir(), 'xlsx');
+        file_put_contents($tmp, $response->streamedContent());
+        $book = \PhpOffice\PhpSpreadsheet\IOFactory::load($tmp);
+        $this->assertSame('ملخص الأصناف', $book->getSheet(0)->getTitle());
+        $this->assertSame('التفاصيل', $book->getSheet(1)->getTitle());
+        unlink($tmp);
     }
 
     public function test_expense_type_in_use_is_deactivated_instead_of_deleted(): void

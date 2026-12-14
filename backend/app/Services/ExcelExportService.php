@@ -17,6 +17,7 @@ use App\Models\CurrencyExchange;
 use App\Models\Customer;
 use App\Models\Employee;
 use App\Models\ExchangeRate;
+use App\Models\Expense;
 use App\Models\JournalDetail;
 use App\Models\JournalEntry;
 use App\Models\LeaveRequest;
@@ -60,6 +61,7 @@ class ExcelExportService
         protected ReportService $reports,
         protected SalesService $sales,
         protected PurchaseService $purchases,
+        protected ExpenseService $expenses,
     ) {}
 
     /** @return array<string, string|list<string>> module => permission(s) */
@@ -90,6 +92,7 @@ class ExcelExportService
             'banks' => 'cash.view',
             'cash-transfers' => 'cash.view',
             'currency-exchanges' => 'cash.view',
+            'expenses' => 'expenses.view',
             'accounts' => 'accounts.view',
             'journal-entries' => 'journals.view',
             'employees' => 'hr.view',
@@ -357,6 +360,7 @@ class ExcelExportService
                 ])->all()),
             'cash-transfers' => $this->sheetCashTransfers($book, $request),
             'currency-exchanges' => $this->sheetCurrencyExchanges($book, $request),
+            'expenses' => $this->sheetExpenses($book, $request),
             'accounts' => $book->addSheet('الحسابات', ['المعرف', 'الرمز', 'الاسم', 'النوع', 'الطبيعة', 'أب', 'مجموعة', 'نشط'],
                 Account::query()->orderBy('code')->get()->map(fn ($a) => [
                     $a->id, $a->code, $a->name, $a->type, $a->nature, $a->parent_id, $a->is_group ? '1' : '0', $a->is_active ? '1' : '0',
@@ -799,6 +803,54 @@ class ExcelExportService
                 $t->transfer_number, optional($t->transfer_date)?->format('Y-m-d'),
                 $t->from_type.'#'.$t->from_id, $t->to_type.'#'.$t->to_id,
                 $t->amount, $t->status,
+            ])->all());
+    }
+
+    protected function sheetExpenses(ExcelWorkbook $book, Request $request): void
+    {
+        $from = $request->query('from');
+        $to = $request->query('to');
+        $from = is_string($from) && $from !== '' ? $from : null;
+        $to = is_string($to) && $to !== '' ? $to : null;
+
+        $summary = $this->expenses->summaryByType($from, $to);
+        $book->addSheet('ملخص الأصناف', ['النوع', 'عدد الحركات', 'الإجمالي (أساس)', 'تفصيل العملات'],
+            collect($summary)->map(fn (array $row) => [
+                $row['type_name'],
+                $row['count'],
+                $row['base_total'],
+                collect($row['currencies'])->map(fn (array $c) => $c['total'].' '.$c['currency'])->implode(' | '),
+            ])->all());
+
+        $q = Expense::query()->with(['expenseType', 'cashBox'])->orderByDesc('expense_date')->orderByDesc('id');
+        $this->applyDateFilter($q, 'expense_date', $request);
+        if ($request->filled('expense_type_id')) {
+            $q->where('expense_type_id', (int) $request->query('expense_type_id'));
+        }
+        if ($request->filled('status') && in_array($request->query('status'), ['draft', 'posted'], true)) {
+            $q->where('status', $request->query('status'));
+        }
+        if ($request->filled('q')) {
+            $term = '%'.$request->query('q').'%';
+            $q->where(function ($qq) use ($term) {
+                $qq->where('expense_number', 'ilike', $term)
+                    ->orWhere('reference_number', 'ilike', $term)
+                    ->orWhere('description', 'ilike', $term);
+            });
+        }
+
+        $book->addSheet('التفاصيل', ['الرقم', 'التاريخ', 'النوع', 'المبلغ', 'العملة', 'الأساس', 'الصندوق', 'المرجع', 'البيان', 'الحالة'],
+            $q->get()->map(fn (Expense $e) => [
+                $e->expense_number,
+                optional($e->expense_date)?->format('Y-m-d'),
+                $e->expenseType?->name,
+                $e->amount,
+                $e->currency,
+                $e->base_amount,
+                $e->cashBox?->name,
+                $e->reference_number,
+                $e->description,
+                $e->status,
             ])->all());
     }
 

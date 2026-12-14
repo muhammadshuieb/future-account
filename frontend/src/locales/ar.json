@@ -490,7 +490,18 @@
     "activateType": "تفعيل",
     "deactivateType": "تعطيل",
     "referenceHint": "رقم الفاتورة أو الكشف (اختياري)",
-    "descriptionHint": "وصف المصروف"
+    "descriptionHint": "وصف المصروف",
+    "summaryByType": "ملخص حسب الصنف",
+    "details": "التفاصيل",
+    "movementCount": "عدد الحركات",
+    "baseTotal": "الإجمالي (أساس)",
+    "currencyBreakdown": "تفصيل العملات",
+    "allPeriods": "كل الفترات",
+    "printPreviewHint": "معاينة طباعة المصاريف — الملخص والتفاصيل",
+    "loadFailed": "تعذر تحميل المصاريف",
+    "noPermission": "ليس لديك صلاحية عرض المصاريف",
+    "confirmDeletePosted": "حذف هذا المصروف المرحّل؟ سيُلغى قيده ويُعاد المبلغ للصندوق.",
+    "confirmEditPosted": "تعديل مصروف مرحّل سيلغي القيد الحالي ثم يعيد الترحيل بعد الحفظ."
   },
   "profitDistributions": {
     "title": "توزيع الأرباح",

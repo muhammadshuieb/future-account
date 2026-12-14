@@ -41,6 +41,7 @@ const VoucherPrintPage = lazy(() => import('@/pages/VoucherPrintPage'))
 const PurchaseInvoicePrintPage = lazy(() => import('@/pages/PurchaseInvoicePrintPage'))
 const PartnerStatementPrintPage = lazy(() => import('@/pages/PartnerStatementPrintPage'))
 const FtthDailyReportPrintPage = lazy(() => import('@/pages/FtthDailyReportPrintPage'))
+const ExpensesPrintPage = lazy(() => import('@/pages/ExpensesPrintPage'))
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -109,6 +110,7 @@ export default function App() {
               <Route path="/print/customers/:id/statement" element={<PartnerStatementPrintPage kind="customers" />} />
               <Route path="/print/suppliers/:id/statement" element={<PartnerStatementPrintPage kind="suppliers" />} />
               <Route path="/print/ftth-daily-reports/:id" element={<FtthDailyReportPrintPage />} />
+              <Route path="/print/expenses" element={<ExpensesPrintPage />} />
               <Route element={<AppLayout />}>
                 <Route index element={<HomeRoute />} />
                 <Route
