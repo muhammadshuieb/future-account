@@ -126,12 +126,12 @@ export default function AttachmentPanel({ attachableType, attachableId, canManag
       msg.setMessage(t('common.attachmentUploaded'))
       void qc.invalidateQueries({ queryKey: ['attachments', attachableType, attachableId] })
     },
-    onError: (err) => {
+    onError: (err: unknown) => {
       if (err instanceof Error && err.message === 'attachment_too_large') {
         msg.setError(t('common.attachmentTooLarge'))
         return
       }
-      msg.fromErr(err)
+      msg.fromErr(err as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } })
     },
   })
 
