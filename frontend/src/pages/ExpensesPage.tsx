@@ -62,16 +62,16 @@ type SummaryRow = {
   expense_type_id?: number | null
   type_name: string
   count: number
-  base_total: number
+  amounts: Record<string, number>
   currencies: { currency: string; total: number }[]
 }
 
 type SummaryPayload = {
   from?: string | null
   to?: string | null
-  currency: string
+  currencies: string[]
   rows: SummaryRow[]
-  base_total: number
+  totals: Record<string, number>
   count: number
 }
 
@@ -145,7 +145,8 @@ export default function ExpensesPage() {
   })
 
   const currencyList = currencies.data?.currencies || []
-  const baseCurrency = currencies.data?.base_currency || summary.data?.currency || 'USD'
+  const baseCurrency = currencies.data?.base_currency || 'USD'
+  const summaryCurrencies = summary.data?.currencies || []
   const boxesForCurrency = useMemo(
     () => (cashBoxes.data || []).filter((b) => (b.currency || 'USD').toUpperCase() === form.currency.toUpperCase()),
     [cashBoxes.data, form.currency],
@@ -354,7 +355,7 @@ export default function ExpensesPage() {
           <h2 className="font-semibold">{t('expenses.summaryByType')}</h2>
           <p className="mt-1 text-xs text-black/55">
             {summary.data
-              ? `${t('common.total')}: ${formatMoney(summary.data.base_total, baseCurrency)} — ${summary.data.count}`
+              ? `${t('expenses.movementCount')}: ${summary.data.count}`
               : t('common.loading')}
           </p>
         </div>
@@ -364,8 +365,9 @@ export default function ExpensesPage() {
               <tr>
                 <th>{t('expenses.type')}</th>
                 <th>{t('expenses.movementCount')}</th>
-                <th>{t('expenses.baseTotal')}</th>
-                <th>{t('expenses.currencyBreakdown')}</th>
+                {summaryCurrencies.map((cur) => (
+                  <th key={cur}>{cur}</th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -373,13 +375,29 @@ export default function ExpensesPage() {
                 <tr key={`${row.expense_type_id ?? 'none'}-${row.type_name}`}>
                   <td className="font-medium">{row.type_name}</td>
                   <td className="tabular-nums">{row.count}</td>
-                  <td className="tabular-nums font-medium">{formatMoney(row.base_total, baseCurrency)}</td>
-                  <td className="text-black/70">
-                    {row.currencies.map((c) => formatMoney(c.total, c.currency)).join(' · ') || '—'}
-                  </td>
+                  {summaryCurrencies.map((cur) => (
+                    <td key={cur} className="tabular-nums font-medium">
+                      {Number(row.amounts?.[cur] || 0) > 0
+                        ? formatMoney(row.amounts[cur], cur)
+                        : '—'}
+                    </td>
+                  ))}
                 </tr>
               ))}
             </tbody>
+            {summaryRows.length > 0 && summaryCurrencies.length > 0 && (
+              <tfoot>
+                <tr className="border-t border-black/10 font-semibold">
+                  <td>{t('common.total')}</td>
+                  <td className="tabular-nums">{summary.data?.count || 0}</td>
+                  {summaryCurrencies.map((cur) => (
+                    <td key={cur} className="tabular-nums">
+                      {formatMoney(summary.data?.totals?.[cur] || 0, cur)}
+                    </td>
+                  ))}
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
         {!summary.isLoading && summaryRows.length === 0 && (

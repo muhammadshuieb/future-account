@@ -58,16 +58,15 @@ class ExpenseController extends ApiController
             'to' => ['nullable', 'date'],
         ]);
 
-        $rows = $this->expenses->summaryByType($data['from'] ?? null, $data['to'] ?? null);
-        $baseTotal = round(array_sum(array_column($rows, 'base_total')), 2);
+        $summary = $this->expenses->summaryByType($data['from'] ?? null, $data['to'] ?? null);
 
         return $this->ok([
             'from' => $data['from'] ?? null,
             'to' => $data['to'] ?? null,
-            'currency' => app(\App\Services\CurrencyService::class)->baseCurrency(),
-            'rows' => $rows,
-            'base_total' => $baseTotal,
-            'count' => array_sum(array_column($rows, 'count')),
+            'currencies' => $summary['currencies'],
+            'rows' => $summary['rows'],
+            'totals' => $summary['totals'],
+            'count' => $summary['count'],
         ]);
     }
 

@@ -25,6 +25,8 @@ import { excelModuleForCashTab } from '@/lib/excelExport'
 import { useTranslation } from 'react-i18next'
 import { useListSearch } from '@/lib/useListSearch'
 
+type OpeningEntryDraft = { amount: string; note: string }
+
 type CashBox = {
   id: number
   code: string
@@ -36,6 +38,7 @@ type CashBox = {
   branch?: { id: number; name: string; code?: string } | null
   account_id?: number | null
   account?: { id: number; code: string; name: string } | null
+  opening_entries?: { id?: number; amount: number; note?: string | null }[]
 }
 type Bank = {
   id: number
@@ -78,7 +81,16 @@ type Reconciliation = {
   bank?: { name: string }
 }
 
-const emptyBox = { code: '', name: '', opening_balance: '0', currency: 'USD', branch_id: '', account_id: '' }
+const emptyOpeningEntry = (): OpeningEntryDraft => ({ amount: '', note: '' })
+const emptyBox = {
+  code: '',
+  name: '',
+  opening_balance: '0',
+  currency: 'USD',
+  branch_id: '',
+  account_id: '',
+  opening_entries: [emptyOpeningEntry()] as OpeningEntryDraft[],
+}
 const emptyBank = { code: '', name: '', account_number: '', opening_balance: '0', currency: 'USD', branch_id: '', account_id: '' }
 const emptyTr = {
   transfer_date: todayYmd(),
@@ -313,17 +325,30 @@ export default function CashBanksPage() {
     }
   }
 
+  const openingEntriesTotal = useMemo(
+    () => round2((boxForm.opening_entries || []).reduce((sum, row) => sum + (Number(row.amount) || 0), 0)),
+    [boxForm.opening_entries],
+  )
+
   const saveBox = useMutation({
     mutationFn: () => {
       if (!boxForm.account_id) {
         throw { response: { data: { message: 'الحساب المحاسبي مطلوب — اربط كل صندوق بحساب مستقل.' } } }
       }
+      const openingEntries = (boxForm.opening_entries || [])
+        .map((row) => ({
+          amount: Number(row.amount) || 0,
+          note: row.note.trim() || null,
+        }))
+        .filter((row) => Math.abs(row.amount) > 0.0001 || !!row.note)
       const payload = {
-        ...boxForm,
-        opening_balance: Number(boxForm.opening_balance),
+        code: boxForm.code,
+        name: boxForm.name,
         currency: boxForm.currency || 'USD',
         branch_id: boxForm.branch_id ? Number(boxForm.branch_id) : null,
         account_id: Number(boxForm.account_id),
+        opening_entries: openingEntries,
+        opening_balance: round2(openingEntries.reduce((s, r) => s + r.amount, 0)),
         is_active: true,
       }
       if (editingId) return api.put(`/cash-boxes/${editingId}`, payload)
@@ -527,6 +552,15 @@ export default function CashBanksPage() {
                     className="row-clickable border-t border-black/5"
                     onClick={() => {
                       setEditingId(b.id)
+                      const entries = (b.opening_entries && b.opening_entries.length > 0)
+                        ? b.opening_entries.map((e) => ({
+                          amount: String(e.amount ?? ''),
+                          note: e.note || '',
+                        }))
+                        : [{
+                          amount: String(b.opening_balance ?? 0),
+                          note: Number(b.opening_balance) ? 'رصيد افتتاحي' : '',
+                        }]
                       setBoxForm({
                         code: b.code,
                         name: b.name,
@@ -534,6 +568,7 @@ export default function CashBanksPage() {
                         currency: b.currency || 'USD',
                         branch_id: b.branch_id != null ? String(b.branch_id) : '',
                         account_id: b.account_id != null ? String(b.account_id) : '',
+                        opening_entries: entries,
                       })
                       setModalOpen(true)
                     }}
@@ -786,7 +821,62 @@ export default function CashBanksPage() {
           <p className="text-xs text-black/50">
             كل صندوق عملة يحتاج حساباً محاسبياً مستقلاً لترحيل صرف العملات (مدين الهدف / دائن المصدر).
           </p>
-          <Field label="رصيد افتتاحي"><NumericInput value={boxForm.opening_balance} onChange={(v) => setBoxForm((prev) => ({ ...prev, opening_balance: v }))} /></Field>
+          <div className="space-y-2 rounded-md border border-black/10 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-medium">دفعات الرصيد الافتتاحي</p>
+              <p className="text-xs text-black/55">
+                الإجمالي: {formatMoney(openingEntriesTotal, boxForm.currency || 'USD')}
+              </p>
+            </div>
+            <p className="text-xs text-black/50">أضف دفعة لكل شخص/مصدر مع ملاحظة اختيارية.</p>
+            {(boxForm.opening_entries || []).map((row, index) => (
+              <div key={index} className="grid gap-2 sm:grid-cols-[1fr_2fr_auto]">
+                <Field label={index === 0 ? 'المبلغ' : undefined}>
+                  <NumericInput
+                    value={row.amount}
+                    onChange={(v) => setBoxForm((prev) => ({
+                      ...prev,
+                      opening_entries: (prev.opening_entries || []).map((r, i) => (i === index ? { ...r, amount: v } : r)),
+                    }))}
+                  />
+                </Field>
+                <Field label={index === 0 ? 'ملاحظة' : undefined}>
+                  <input
+                    className={inputClass}
+                    value={row.note}
+                    placeholder="مثال: من أحمد / رأس مال شريك"
+                    onChange={(e) => setBoxForm((prev) => ({
+                      ...prev,
+                      opening_entries: (prev.opening_entries || []).map((r, i) => (i === index ? { ...r, note: e.target.value } : r)),
+                    }))}
+                  />
+                </Field>
+                <div className={index === 0 ? 'self-end' : ''}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={(boxForm.opening_entries || []).length <= 1}
+                    onClick={() => setBoxForm((prev) => ({
+                      ...prev,
+                      opening_entries: (prev.opening_entries || []).filter((_, i) => i !== index),
+                    }))}
+                  >
+                    حذف
+                  </Button>
+                </div>
+              </div>
+            ))}
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setBoxForm((prev) => ({
+                ...prev,
+                opening_entries: [...(prev.opening_entries || []), emptyOpeningEntry()],
+              }))}
+            >
+              إضافة دفعة افتتاحية
+            </Button>
+          </div>
         </div>
       </Modal>
 

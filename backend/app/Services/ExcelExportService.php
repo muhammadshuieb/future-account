@@ -814,13 +814,24 @@ class ExcelExportService
         $to = is_string($to) && $to !== '' ? $to : null;
 
         $summary = $this->expenses->summaryByType($from, $to);
-        $book->addSheet('ملخص الأصناف', ['النوع', 'عدد الحركات', 'الإجمالي (أساس)', 'تفصيل العملات'],
-            collect($summary)->map(fn (array $row) => [
-                $row['type_name'],
-                $row['count'],
-                $row['base_total'],
-                collect($row['currencies'])->map(fn (array $c) => $c['total'].' '.$c['currency'])->implode(' | '),
-            ])->all());
+        $currencyCols = $summary['currencies'];
+        $summaryHeaders = array_merge(['النوع', 'عدد الحركات'], $currencyCols);
+        $summaryRows = collect($summary['rows'])->map(function (array $row) use ($currencyCols) {
+            $line = [$row['type_name'], $row['count']];
+            foreach ($currencyCols as $cur) {
+                $line[] = (float) ($row['amounts'][$cur] ?? 0);
+            }
+
+            return $line;
+        })->all();
+        if ($currencyCols !== []) {
+            $totalLine = ['الإجمالي', $summary['count']];
+            foreach ($currencyCols as $cur) {
+                $totalLine[] = (float) ($summary['totals'][$cur] ?? 0);
+            }
+            $summaryRows[] = $totalLine;
+        }
+        $book->addSheet('ملخص الأصناف', $summaryHeaders, $summaryRows);
 
         $q = Expense::query()->with(['expenseType', 'cashBox'])->orderByDesc('expense_date')->orderByDesc('id');
         $this->applyDateFilter($q, 'expense_date', $request);

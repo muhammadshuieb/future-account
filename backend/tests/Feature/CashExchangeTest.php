@@ -155,6 +155,45 @@ class CashExchangeTest extends TestCase
             ->assertJsonPath('data.account.code', '1107');
     }
 
+    public function test_cash_box_opening_entries_sum_to_opening_balance(): void
+    {
+        $account = app(\App\Services\CashBoxGlService::class)->ensureCurrencyAccount('SAR');
+
+        $created = $this->postJson('/api/cash-boxes', [
+            'code' => 'SAR-OPEN',
+            'name' => 'صندوق سعودي',
+            'account_id' => $account->id,
+            'currency' => 'SAR',
+            'is_active' => true,
+            'opening_entries' => [
+                ['amount' => 1000, 'note' => 'من أحمد'],
+                ['amount' => 500.5, 'note' => 'من سارة'],
+            ],
+        ])->assertCreated()->json('data');
+
+        $this->assertEquals(1500.5, (float) $created['opening_balance']);
+        $this->assertCount(2, $created['opening_entries']);
+        $this->assertSame('من أحمد', $created['opening_entries'][0]['note']);
+
+        $updated = $this->putJson('/api/cash-boxes/'.$created['id'], [
+            'code' => 'SAR-OPEN',
+            'name' => 'صندوق سعودي',
+            'account_id' => $account->id,
+            'currency' => 'SAR',
+            'is_active' => true,
+            'opening_entries' => [
+                ['amount' => 200, 'note' => 'دفعة 1'],
+                ['amount' => 300, 'note' => 'دفعة 2'],
+                ['amount' => 50, 'note' => null],
+            ],
+        ])->assertOk()->json('data');
+
+        $this->assertEquals(550.0, (float) $updated['opening_balance']);
+        $this->assertCount(3, $updated['opening_entries']);
+        $this->assertEquals(550.0, (float) collect($this->getJson('/api/cash-boxes')->json('data'))
+            ->firstWhere('id', $created['id'])['balance']);
+    }
+
     public function test_posts_currency_exchange_and_adjusts_balances(): void
     {
         $response = $this->postJson('/api/currency-exchanges', [

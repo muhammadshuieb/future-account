@@ -13,8 +13,7 @@ type SummaryRow = {
   expense_type_id?: number | null
   type_name: string
   count: number
-  base_total: number
-  currencies: { currency: string; total: number }[]
+  amounts: Record<string, number>
 }
 
 type ExpenseRow = {
@@ -34,9 +33,9 @@ type ExpenseRow = {
 type SummaryPayload = {
   from?: string | null
   to?: string | null
-  currency: string
+  currencies: string[]
   rows: SummaryRow[]
-  base_total: number
+  totals: Record<string, number>
   count: number
 }
 
@@ -81,7 +80,7 @@ export default function ExpensesPrintPage() {
   }
   if (!user) return <Navigate to="/login" replace />
   if (!hasPermission('expenses.view')) {
-    return <div className="p-8 text-center text-sm text-danger">{t('common.noPermission')}</div>
+    return <div className="p-8 text-center text-sm text-danger">{t('expenses.noPermission')}</div>
   }
   if (summary.isLoading || expenses.isLoading) {
     return <div className="p-8 text-center text-sm text-black/55">{t('common.loading')}</div>
@@ -90,7 +89,7 @@ export default function ExpensesPrintPage() {
     return <div className="p-8 text-center text-sm text-danger">{t('expenses.loadFailed')}</div>
   }
 
-  const base = summary.data.currency || 'USD'
+  const currencyCols = summary.data.currencies || []
   const rows = expenses.data || []
 
   return (
@@ -116,8 +115,9 @@ export default function ExpensesPrintPage() {
               <tr className="border-b border-black/20 text-right">
                 <th className="py-2 pe-2 font-semibold">{t('expenses.type')}</th>
                 <th className="py-2 pe-2 font-semibold">{t('expenses.movementCount')}</th>
-                <th className="py-2 pe-2 font-semibold">{t('expenses.baseTotal')}</th>
-                <th className="py-2 font-semibold">{t('expenses.currencyBreakdown')}</th>
+                {currencyCols.map((cur) => (
+                  <th key={cur} className="py-2 pe-2 font-semibold">{cur}</th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -125,15 +125,16 @@ export default function ExpensesPrintPage() {
                 <tr key={`${row.expense_type_id ?? 'none'}-${row.type_name}`} className="border-b border-black/10">
                   <td className="py-2 pe-2">{row.type_name}</td>
                   <td className="py-2 pe-2 tabular-nums">{row.count}</td>
-                  <td className="py-2 pe-2 tabular-nums font-medium">{formatMoney(row.base_total, base)}</td>
-                  <td className="py-2 text-black/70">
-                    {row.currencies.map((c) => formatMoney(c.total, c.currency)).join(' · ') || '—'}
-                  </td>
+                  {currencyCols.map((cur) => (
+                    <td key={cur} className="py-2 pe-2 tabular-nums font-medium">
+                      {Number(row.amounts?.[cur] || 0) > 0 ? formatMoney(row.amounts[cur], cur) : '—'}
+                    </td>
+                  ))}
                 </tr>
               ))}
               {summary.data.rows.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="py-4 text-center text-black/50">{t('expenses.empty')}</td>
+                  <td colSpan={2 + currencyCols.length} className="py-4 text-center text-black/50">{t('expenses.empty')}</td>
                 </tr>
               )}
             </tbody>
@@ -141,8 +142,11 @@ export default function ExpensesPrintPage() {
               <tr className="border-t border-black/20 font-semibold">
                 <td className="py-2 pe-2">{t('common.total')}</td>
                 <td className="py-2 pe-2 tabular-nums">{summary.data.count}</td>
-                <td className="py-2 pe-2 tabular-nums">{formatMoney(summary.data.base_total, base)}</td>
-                <td />
+                {currencyCols.map((cur) => (
+                  <td key={cur} className="py-2 pe-2 tabular-nums">
+                    {formatMoney(summary.data.totals?.[cur] || 0, cur)}
+                  </td>
+                ))}
               </tr>
             </tfoot>
           </table>

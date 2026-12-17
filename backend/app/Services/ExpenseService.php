@@ -251,9 +251,14 @@ class ExpenseService
     }
 
     /**
-     * Aggregate posted expenses by type (base currency), optional date filter.
+     * Aggregate posted expenses by type with native per-currency totals (not converted).
      *
-     * @return list<array{expense_type_id:?int, type_name:string, count:int, base_total:float, currencies:list<array{currency:string, total:float}>}>
+     * @return array{
+     *   currencies: list<string>,
+     *   rows: list<array{expense_type_id:?int, type_name:string, count:int, amounts:array<string,float>, currencies:list<array{currency:string, total:float}>}>,
+     *   totals: array<string,float>,
+     *   count: int
+     * }
      */
     public function summaryByType(?string $from = null, ?string $to = null): array
     {
@@ -271,32 +276,58 @@ class ExpenseService
         /** @var Collection<int, Expense> $rows */
         $rows = $query->orderBy('id')->get();
 
+        $currencySet = [];
+        foreach ($rows as $expense) {
+            $currencySet[strtoupper((string) $expense->currency)] = true;
+        }
+        $currencies = array_keys($currencySet);
+        sort($currencies);
+
         $grouped = $rows->groupBy(fn (Expense $e) => (string) ($e->expense_type_id ?? 0));
 
         $out = [];
+        $totals = array_fill_keys($currencies, 0.0);
+
         foreach ($grouped as $typeId => $items) {
             /** @var Collection<int, Expense> $items */
             $first = $items->first();
-            $byCurrency = $items->groupBy(fn (Expense $e) => strtoupper((string) $e->currency))
-                ->map(fn (Collection $c, string $currency) => [
-                    'currency' => $currency,
-                    'total' => round((float) $c->sum(fn (Expense $e) => (float) $e->amount), 2),
-                ])
-                ->values()
-                ->all();
+            $amounts = array_fill_keys($currencies, 0.0);
+            foreach ($items as $expense) {
+                $cur = strtoupper((string) $expense->currency);
+                $amt = round((float) $expense->amount, 2);
+                $amounts[$cur] = round(($amounts[$cur] ?? 0) + $amt, 2);
+                $totals[$cur] = round(($totals[$cur] ?? 0) + $amt, 2);
+            }
+
+            $byCurrency = [];
+            foreach ($amounts as $currency => $total) {
+                if (abs($total) > 0.0001) {
+                    $byCurrency[] = ['currency' => $currency, 'total' => $total];
+                }
+            }
 
             $out[] = [
                 'expense_type_id' => $typeId === '0' ? null : (int) $typeId,
                 'type_name' => $first?->expenseType?->name ?? '—',
                 'count' => $items->count(),
-                'base_total' => round((float) $items->sum(fn (Expense $e) => (float) ($e->base_amount ?: $e->amount)), 2),
+                'amounts' => $amounts,
                 'currencies' => $byCurrency,
             ];
         }
 
-        usort($out, fn ($a, $b) => $b['base_total'] <=> $a['base_total'] ?: strcmp($a['type_name'], $b['type_name']));
+        usort($out, function ($a, $b) {
+            $sumA = array_sum($a['amounts']);
+            $sumB = array_sum($b['amounts']);
 
-        return $out;
+            return $sumB <=> $sumA ?: strcmp($a['type_name'], $b['type_name']);
+        });
+
+        return [
+            'currencies' => $currencies,
+            'rows' => $out,
+            'totals' => $totals,
+            'count' => $rows->count(),
+        ];
     }
 
     /**

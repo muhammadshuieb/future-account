@@ -160,11 +160,12 @@ class ExpenseTest extends TestCase
         ]))->assertCreated();
 
         $summary = $this->getJson('/api/expenses/summary')->assertOk()->json('data');
-        $this->assertEquals(170.0, (float) $summary['base_total']);
         $this->assertEquals(3, (int) $summary['count']);
+        $this->assertContains('USD', $summary['currencies']);
+        $this->assertEquals(170.0, (float) $summary['totals']['USD']);
         $this->assertCount(2, $summary['rows']);
         $this->assertSame('عامة', $summary['rows'][0]['type_name']);
-        $this->assertEquals(150.0, (float) $summary['rows'][0]['base_total']);
+        $this->assertEquals(150.0, (float) $summary['rows'][0]['amounts']['USD']);
     }
 
     public function test_expenses_excel_export_includes_summary_sheet(): void
