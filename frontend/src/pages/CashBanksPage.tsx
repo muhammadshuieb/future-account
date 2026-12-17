@@ -831,7 +831,7 @@ export default function CashBanksPage() {
             <p className="text-xs text-black/50">أضف دفعة لكل شخص/مصدر مع ملاحظة اختيارية.</p>
             {(boxForm.opening_entries || []).map((row, index) => (
               <div key={index} className="grid gap-2 sm:grid-cols-[1fr_2fr_auto]">
-                <Field label={index === 0 ? 'المبلغ' : undefined}>
+                <Field label={index === 0 ? 'المبلغ' : ' '}>
                   <NumericInput
                     value={row.amount}
                     onChange={(v) => setBoxForm((prev) => ({
@@ -840,7 +840,7 @@ export default function CashBanksPage() {
                     }))}
                   />
                 </Field>
-                <Field label={index === 0 ? 'ملاحظة' : undefined}>
+                <Field label={index === 0 ? 'ملاحظة' : ' '}>
                   <input
                     className={inputClass}
                     value={row.note}
