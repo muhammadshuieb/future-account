@@ -338,10 +338,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('employees', EmployeeController::class)->except(['show']);
     Route::get('attendances', [AttendanceController::class, 'index']);
     Route::post('attendances', [AttendanceController::class, 'store']);
+    Route::put('attendances/{attendance}', [AttendanceController::class, 'update']);
     Route::delete('attendances/{attendance}', [AttendanceController::class, 'destroy']);
     Route::apiResource('leave-requests', LeaveRequestController::class)->except(['show']);
     Route::get('salary-records', [SalaryRecordController::class, 'index']);
     Route::post('salary-records', [SalaryRecordController::class, 'store']);
+    Route::put('salary-records/{salaryRecord}', [SalaryRecordController::class, 'update']);
+    Route::delete('salary-records/{salaryRecord}', [SalaryRecordController::class, 'destroy']);
     Route::post('salary-records/{salaryRecord}/post', [SalaryRecordController::class, 'post']);
 
     // Phase 6 — Multi-branch / audit

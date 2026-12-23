@@ -643,6 +643,9 @@
   "reports": {
     "generalLedger": "Genel Defter",
     "selectAccount": "Hesap seçin",
+    "accountStatement": "Hesap ekstresi",
+    "accountStatementHint": "Ekstreyi görmek için hesap adını yazın",
+    "backToTrialBalance": "Mizana dön",
     "openingBalance": "Açılış bakiyesi",
     "closingBalance": "Kapanış bakiyesi",
     "entryNumber": "Fiş No",

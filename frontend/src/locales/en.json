@@ -645,6 +645,9 @@
   "reports": {
     "generalLedger": "General Ledger",
     "selectAccount": "Select account",
+    "accountStatement": "Account statement",
+    "accountStatementHint": "Type the account name to view its statement",
+    "backToTrialBalance": "Back to trial balance",
     "openingBalance": "Opening balance",
     "closingBalance": "Closing balance",
     "entryNumber": "Entry #",

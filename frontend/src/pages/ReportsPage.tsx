@@ -89,8 +89,10 @@ export default function ReportsPage() {
   const accounts = useQuery({
     queryKey: ['accounts', canCapital],
     queryFn: async () => (await api.get('/accounts')).data.data as { id: number; code: string; name: string; is_group: boolean }[],
-    enabled: tab === 'general-ledger',
+    enabled: tab === 'general-ledger' || tab === 'trial-balance',
   })
+  const showingAccountStatement = tab === 'general-ledger' || (tab === 'trial-balance' && !!accountId)
+  const exportReportKey = showingAccountStatement ? 'general-ledger' : tab
   const customers = useQuery({
     queryKey: ['customers'],
     queryFn: async () => (await api.get('/customers')).data.data,
@@ -114,7 +116,7 @@ export default function ReportsPage() {
 
   const reportUrl = useMemo(() => {
     if (tab === 'branch-complete') return branchId ? '/reports/branch-complete' : null
-    if (tab === 'general-ledger') return accountId ? '/reports/general-ledger' : null
+    if (tab === 'general-ledger' || (tab === 'trial-balance' && accountId)) return accountId ? '/reports/general-ledger' : null
     if (tab === 'customer-statement') return customerId ? `/customers/${customerId}/statement` : null
     if (tab === 'supplier-statement') return supplierId ? `/suppliers/${supplierId}/statement` : null
     if (tab === 'product-movement') return productId ? `/reports/product-movement/${productId}` : null
@@ -126,7 +128,7 @@ export default function ReportsPage() {
     enabled: !!reportUrl,
     queryFn: async () => {
       const params: Record<string, string> = {}
-      if (tab === 'general-ledger') {
+      if (tab === 'general-ledger' || (tab === 'trial-balance' && accountId)) {
         params.account_id = accountId
         params.from = from
         params.to = to
@@ -187,14 +189,16 @@ export default function ReportsPage() {
   const reportDocLabel =
     tab === 'customer-statement' || tab === 'supplier-statement'
       ? t('documents.accountStatement')
-      : tab === 'general-ledger'
-        ? t('reports.generalLedger')
+      : showingAccountStatement
+        ? t('reports.accountStatement')
         : reportTitleFallback[tab]
 
   const reportFileName =
     tab === 'customer-statement' || tab === 'supplier-statement'
       ? buildDocumentBaseName(t('documents.accountStatement'), statementPartnerName)
-      : reportDocLabel
+      : showingAccountStatement
+        ? t('reports.accountStatement')
+        : reportDocLabel
 
   const reportMessageDetails =
     tab === 'customer-statement' || tab === 'supplier-statement'
@@ -220,7 +224,7 @@ export default function ReportsPage() {
     (tab === 'customer-statement' && !customerId) ||
     (tab === 'supplier-statement' && !supplierId) ||
     (tab === 'product-movement' && !productId) ||
-    (tab === 'general-ledger' && !accountId) ||
+    (showingAccountStatement && !accountId) ||
     (tab === 'branch-complete' && !branchId) ||
     !report.data
 
@@ -239,10 +243,10 @@ export default function ReportsPage() {
                 (tab === 'customer-statement' && !customerId) ||
                 (tab === 'supplier-statement' && !supplierId) ||
                 (tab === 'product-movement' && !productId) ||
-                (tab === 'general-ledger' && !accountId) ||
+                (showingAccountStatement && !accountId) ||
                 (tab === 'branch-complete' && !branchId)
               }
-              path={`/exports/reports/${tab}`}
+              path={`/exports/reports/${exportReportKey}`}
               params={{
                 from,
                 to,
@@ -282,7 +286,7 @@ export default function ReportsPage() {
               fileName={reportFileName}
               documentLabel={reportDocLabel}
               messageDetails={reportMessageDetails}
-              excelPath={`/exports/reports/${tab}`}
+              excelPath={`/exports/reports/${exportReportKey}`}
               excelParams={{
                 from,
                 to,
@@ -305,14 +309,14 @@ export default function ReportsPage() {
           label: id === 'general-ledger' ? t('reports.generalLedger') : reportTitleFallback[id],
         }))}
         active={tab}
-        onChange={(id) => setTab(id as ReportKey)}
+        onChange={(id) => { setTab(id as ReportKey); setAccountId('') }}
       />
 
       <div className="print-hide flex flex-wrap gap-3">
-        {tab !== 'inventory' && tab !== 'trial-balance' && tab !== 'balance-sheet' && (
+        {tab !== 'inventory' && tab !== 'balance-sheet' && (tab !== 'trial-balance' || !!accountId) && (
           <Field label="من"><input type="date" className={inputClass} value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
         )}
-        <Field label={tab === 'trial-balance' || tab === 'balance-sheet' ? 'بتاريخ' : 'إلى'}>
+        <Field label={(tab === 'trial-balance' && !accountId) || tab === 'balance-sheet' ? 'بتاريخ' : 'إلى'}>
           <input type="date" className={inputClass} value={to} onChange={(e) => setTo(e.target.value)} />
         </Field>
         {tab !== 'customer-statement' && tab !== 'supplier-statement' && (
@@ -369,19 +373,25 @@ export default function ReportsPage() {
             />
           </Field>
         )}
-        {tab === 'general-ledger' && (
-          <Field label={t('reports.selectAccount')} hint={t('common.typeToSearchHint', { count: (accounts.data || []).filter((a) => !a.is_group).length || 2 })}>
+        {(tab === 'general-ledger' || tab === 'trial-balance') && (
+          <Field
+            label={tab === 'trial-balance' ? t('reports.accountStatement') : t('reports.selectAccount')}
+            hint={tab === 'trial-balance' ? t('reports.accountStatementHint') : t('common.typeToSearchHint', { count: (accounts.data || []).filter((a) => !a.is_group).length || 2 })}
+          >
             <SearchableSelect
               value={accountId}
               onChange={setAccountId}
-              required
+              required={tab === 'general-ledger'}
               options={(accounts.data || []).filter((a) => !a.is_group).map((a) => ({
                 value: String(a.id),
                 label: `${a.code} — ${a.name}`,
               }))}
-              placeholder={t('reports.selectAccount')}
+              placeholder={tab === 'trial-balance' ? t('reports.accountStatementHint') : t('reports.selectAccount')}
             />
           </Field>
+        )}
+        {tab === 'trial-balance' && accountId && (
+          <Button variant="secondary" onClick={() => setAccountId('')}>{t('reports.backToTrialBalance')}</Button>
         )}
       </div>
 
@@ -391,7 +401,7 @@ export default function ReportsPage() {
           <div className="min-w-0 text-start">
             <p className="text-lg font-bold">{t('app.name')} — Syna Co</p>
             <p className="text-sm font-semibold">
-              {tab === 'general-ledger' ? t('reports.generalLedger') : reportTitleFallback[tab]}
+              {showingAccountStatement ? t('reports.accountStatement') : reportTitleFallback[tab]}
             </p>
             <p className="mt-1 text-xs text-black/60">
               العملة الأساسية: {base}
@@ -446,13 +456,22 @@ export default function ReportsPage() {
               </div>
             )}
 
-            {tab === 'trial-balance' && (
+            {tab === 'trial-balance' && !accountId && (
               <div className="table-wrap">
                 <table className="data-table">
                   <thead><tr><th>رمز</th><th>حساب</th><th>مدين</th><th>دائن</th></tr></thead>
                   <tbody>
-                    {(report.data.rows || []).map((r: { code: string; name: string; debit: number; credit: number }) => (
-                      <tr key={r.code}><td className="font-mono">{r.code}</td><td>{r.name}</td><td className="tabular-nums">{formatMoney(r.debit, base)}</td><td className="tabular-nums">{formatMoney(r.credit, base)}</td></tr>
+                    {(report.data.rows || []).map((r: { account_id?: number; code: string; name: string; debit: number; credit: number }) => (
+                      <tr
+                        key={r.code}
+                        className={r.account_id ? 'row-clickable' : undefined}
+                        onClick={() => { if (r.account_id) setAccountId(String(r.account_id)) }}
+                      >
+                        <td className="font-mono">{r.code}</td>
+                        <td>{r.name}</td>
+                        <td className="tabular-nums">{formatMoney(r.debit, base)}</td>
+                        <td className="tabular-nums">{formatMoney(r.credit, base)}</td>
+                      </tr>
                     ))}
                   </tbody>
                   <tfoot>
@@ -462,7 +481,7 @@ export default function ReportsPage() {
               </div>
             )}
 
-            {tab === 'general-ledger' && (
+            {showingAccountStatement && (
               <div>
                 <p className="mb-3 font-semibold">
                   {report.data.account?.code} — {report.data.account?.name}

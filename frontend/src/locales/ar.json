@@ -645,6 +645,9 @@
   "reports": {
     "generalLedger": "دفتر الأستاذ العام",
     "selectAccount": "اختر حساباً",
+    "accountStatement": "كشف حساب",
+    "accountStatementHint": "اكتب اسم الحساب لعرض كشف حركته",
+    "backToTrialBalance": "رجوع لميزان المراجعة",
     "openingBalance": "رصيد افتتاحي",
     "closingBalance": "رصيد ختامي",
     "entryNumber": "رقم القيد",

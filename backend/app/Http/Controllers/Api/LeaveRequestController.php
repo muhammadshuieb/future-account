@@ -41,6 +41,7 @@ class LeaveRequestController extends ApiController
     {
         $this->authorizePermission('hr.manage');
         $leaveRequest->update($request->validate([
+            'employee_id' => ['sometimes', 'required', 'exists:employees,id'],
             'from_date' => ['required', 'date'],
             'to_date' => ['required', 'date', 'after_or_equal:from_date'],
             'leave_type' => ['required', 'string', 'max:40'],
