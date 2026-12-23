@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import api from '@/lib/api'
-import { monthYm, todayYmd } from '@/lib/dates'
+import { monthYm, toDateInputValue, todayYmd } from '@/lib/dates'
 import ExcelExportButton from '@/components/ExcelExportButton'
 import { excelModuleForHrTab } from '@/lib/excelExport'
 import { useAuth } from '@/context/AuthContext'
@@ -14,7 +14,7 @@ const emptyLeave = { employee_id: '', from_date: todayYmd(), to_date: todayYmd()
 const emptySal = { employee_id: '', period: monthYm(), basic_salary: '', allowances: '0', deductions: '0', status: 'posted' }
 
 function ymd(value: unknown) {
-  return String(value || '').slice(0, 10)
+  return toDateInputValue(String(value || ''))
 }
 
 function hm(value: unknown) {
