@@ -110,4 +110,86 @@ class GrossProfitReportTest extends TestCase
         $this->assertEqualsWithDelta(120.0, (float) $report['cogs'], 0.01);
         $this->assertEqualsWithDelta(180.0, (float) $report['gross_profit'], 0.01);
     }
+
+    public function test_profit_report_keeps_voided_return_when_its_journal_stays_posted(): void
+    {
+        $this->postJson('/api/purchase-invoices', [
+            'invoice_date' => now()->toDateString(),
+            'supplier_id' => $this->supplier->id,
+            'warehouse_id' => $this->warehouse->id,
+            'payment_type' => 'credit',
+            'status' => 'posted',
+            'lines' => [[
+                'product_id' => $this->product->id,
+                'quantity' => 10,
+                'unit_cost' => 40,
+                'tax_rate' => 0,
+            ]],
+        ])->assertCreated();
+
+        $invoice = $this->postJson('/api/sales-invoices', [
+            'invoice_date' => now()->toDateString(),
+            'customer_id' => $this->customer->id,
+            'warehouse_id' => $this->warehouse->id,
+            'payment_type' => 'credit',
+            'status' => 'posted',
+            'lines' => [[
+                'product_id' => $this->product->id,
+                'quantity' => 4,
+                'unit_price' => 100,
+                'tax_rate' => 0,
+            ]],
+        ])->assertCreated()->json('data');
+
+        $return = $this->postJson('/api/sales-returns', [
+            'return_date' => now()->toDateString(),
+            'customer_id' => $this->customer->id,
+            'sales_invoice_id' => $invoice['id'],
+            'warehouse_id' => $this->warehouse->id,
+            'status' => 'posted',
+            'lines' => [[
+                'product_id' => $this->product->id,
+                'quantity' => 1,
+                'unit_price' => 100,
+                'tax_rate' => 0,
+            ]],
+        ])->assertCreated()->json('data');
+
+        $cashBalanceBefore = app(\App\Services\CashService::class)->cashBoxCurrencyBalance($this->cashBox->fresh());
+
+        $voided = \App\Models\SalesReturn::query()->findOrFail($return['id']);
+        $voided->update(['status' => 'void']);
+        $this->assertSame('posted', $voided->journalEntry()->value('status'));
+
+        $from = now()->toDateString();
+        $to = now()->toDateString();
+
+        $report = $this->getJson("/api/reports/profit?from={$from}&to={$to}")
+            ->assertOk()
+            ->json('data');
+        $income = $this->getJson("/api/reports/income-statement?from={$from}&to={$to}")
+            ->assertOk()
+            ->json('data');
+
+        $this->assertEqualsWithDelta(100.0, (float) $report['sales_returns'], 0.01);
+        $this->assertEqualsWithDelta(300.0, (float) $report['sales'], 0.01);
+        $this->assertEqualsWithDelta(
+            (float) $income['net_income'],
+            (float) $report['gross_profit'],
+            0.01
+        );
+        $this->assertEqualsWithDelta(
+            $cashBalanceBefore,
+            app(\App\Services\CashService::class)->cashBoxCurrencyBalance($this->cashBox->fresh()),
+            0.01
+        );
+
+        $voided->journalEntry()->update(['status' => 'void']);
+
+        $afterJournalVoid = $this->getJson("/api/reports/profit?from={$from}&to={$to}")
+            ->assertOk()
+            ->json('data');
+        $this->assertEqualsWithDelta(0.0, (float) $afterJournalVoid['sales_returns'], 0.01);
+        $this->assertEqualsWithDelta(400.0, (float) $afterJournalVoid['sales'], 0.01);
+    }
 }

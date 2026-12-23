@@ -559,7 +559,7 @@ class ReportService
             'branch_id' => $branchId,
             'sales_gross' => $salesGross,
             'sales_returns' => $salesReturns,
-            // `sales` is net of posted returns (actual sold value for the period).
+            // `sales` is net of returns whose revenue is still in the books.
             'sales' => $salesNet,
             'cogs' => $cogs,
             'gross_profit' => $gross,
@@ -569,7 +569,16 @@ class ReportService
     protected function postedSalesReturnsBaseTotal(string $from, string $to, ?int $branchId = null): float
     {
         $returns = SalesReturn::query()
-            ->where('status', 'posted')
+            // Posted returns always reduce profit. A cancelled return whose sales
+            // journal is still posted must stay in the report, otherwise gross
+            // profit drifts from the income statement while cash is left untouched.
+            ->where(function ($q) {
+                $q->where('status', 'posted')
+                    ->orWhere(function ($voided) {
+                        $voided->where('status', 'void')
+                            ->whereHas('journalEntry', fn ($je) => $je->where('status', 'posted'));
+                    });
+            })
             ->whereDate('return_date', '>=', $from)
             ->whereDate('return_date', '<=', $to)
             ->when($branchId, function ($q) use ($branchId) {
