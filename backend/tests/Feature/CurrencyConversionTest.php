@@ -51,6 +51,14 @@ class CurrencyConversionTest extends TestCase
         $res->assertJsonPath('data.base_currency', 'USD');
     }
 
+    public function test_placeholder_rate_one_on_foreign_currency_uses_system_rate(): void
+    {
+        $svc = app(CurrencyService::class);
+        $fx = $svc->resolveDocumentFx(15000, 'SYP', 1.0);
+        $this->assertEqualsWithDelta(1 / 15000, $fx['exchange_rate'], 0.0000001);
+        $this->assertEquals(1.0, $fx['base_amount']);
+    }
+
     public function test_rate_to_base_uses_usd(): void
     {
         $svc = app(CurrencyService::class);

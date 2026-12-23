@@ -103,6 +103,35 @@ class ExpenseTest extends TestCase
             ->assertUnprocessable();
     }
 
+    public function test_syp_expense_with_placeholder_rate_posts_usd_base_to_trial_balance(): void
+    {
+        app(CurrencyService::class)->seedDemoRates();
+        $this->sypBox->update(['opening_balance' => 100000]);
+
+        $this->postJson('/api/expenses', $this->payload([
+            'cash_box_id' => $this->sypBox->id,
+            'amount' => 15000,
+            'currency' => 'SYP',
+            'exchange_rate' => 1,
+        ]))->assertCreated()
+            ->assertJsonPath('data.currency', 'SYP');
+
+        $expense = Expense::query()->latest('id')->firstOrFail();
+        $this->assertEqualsWithDelta(1 / 15000, (float) $expense->exchange_rate, 0.0000001);
+        $this->assertEquals(1.0, (float) $expense->base_amount);
+
+        $this->assertEquals(1.0, (float) JournalDetail::query()
+            ->where('journal_entry_id', $expense->journal_entry_id)
+            ->where('account_id', $this->sypBox->account_id)
+            ->sum('credit'));
+
+        $tb = collect($this->getJson('/api/reports/trial-balance')->assertOk()->json('data.rows'));
+        $sypCash = $tb->firstWhere('code', '1105');
+        $this->assertNotNull($sypCash);
+        $this->assertEquals(1.0, (float) $sypCash['credit']);
+        $this->assertNotEquals(15000.0, (float) $sypCash['credit']);
+    }
+
     public function test_insufficient_balance_blocks_post_but_draft_can_be_saved(): void
     {
         $this->postJson('/api/expenses', $this->payload(['amount' => 5000]))

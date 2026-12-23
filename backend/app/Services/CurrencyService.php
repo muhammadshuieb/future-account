@@ -99,9 +99,14 @@ class CurrencyService
         if ($currency === $base) {
             $rate = 1.0;
         } else {
-            $rate = $exchangeRate !== null && $exchangeRate > 0
-                ? (float) $exchangeRate
-                : $this->getRate($currency, $base, $asOf);
+            $provided = $exchangeRate !== null && $exchangeRate > 0 ? (float) $exchangeRate : null;
+            // Forms default the rate to 1. For foreign currency that would post native
+            // amounts into the USD ledger (e.g. 25,000 SYP → 25,000 USD on trial balance).
+            if ($provided !== null && abs($provided - 1.0) > 0.0000001) {
+                $rate = $provided;
+            } else {
+                $rate = $this->getRate($currency, $base, $asOf);
+            }
         }
 
         return [

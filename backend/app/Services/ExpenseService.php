@@ -132,7 +132,6 @@ class ExpenseService
             $expense->load(['expenseType', 'cashBox']);
             $box = $expense->cashBox ?: CashBox::query()->findOrFail($expense->cash_box_id);
             $currency = strtoupper((string) $expense->currency);
-            $base = $this->currencies->baseCurrency();
             $asOf = $expense->expense_date->toDateString();
 
             $this->cash->assertCashBoxCurrency((int) $box->id, $currency);
@@ -145,13 +144,17 @@ class ExpenseService
             }
 
             // Convert to base via CurrencyService (stored rate is authoritative when present).
-            if ($currency === $base) {
-                $baseAmount = round((float) $expense->amount, 2);
-            } elseif ((float) $expense->exchange_rate > 0) {
-                $baseAmount = round((float) $expense->amount * (float) $expense->exchange_rate, 2);
-            } else {
-                $baseAmount = $this->currencies->convert((float) $expense->amount, $currency, $base, $asOf);
-            }
+            $fx = $this->currencies->resolveDocumentFx(
+                (float) $expense->amount,
+                $currency,
+                (float) $expense->exchange_rate > 0 ? (float) $expense->exchange_rate : null,
+                $asOf,
+            );
+            $baseAmount = (float) $fx['base_amount'];
+            $expense->update([
+                'exchange_rate' => $fx['exchange_rate'],
+                'base_amount' => $baseAmount,
+            ]);
             if ($baseAmount <= 0) {
                 throw ValidationException::withMessages(['amount' => ['تعذر تحويل المبلغ إلى العملة الأساسية.']]);
             }

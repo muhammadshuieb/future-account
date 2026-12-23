@@ -163,8 +163,14 @@ export default function ExpensesPage() {
   useEffect(() => {
     if (form.currency.toUpperCase() === baseCurrency.toUpperCase()) {
       if (form.exchange_rate !== '1') setForm((prev) => ({ ...prev, exchange_rate: '1' }))
+      return
     }
-  }, [form.currency, form.exchange_rate, baseCurrency])
+    const row = currencyList.find((c) => c.code.toUpperCase() === form.currency.toUpperCase())
+    const systemRate = row?.rate_to_base && row.rate_to_base > 0 ? String(row.rate_to_base) : ''
+    if (systemRate && (!form.exchange_rate || form.exchange_rate === '1')) {
+      setForm((prev) => ({ ...prev, exchange_rate: systemRate }))
+    }
+  }, [form.currency, form.exchange_rate, baseCurrency, currencyList])
 
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: ['expenses'] })
@@ -509,7 +515,14 @@ export default function ExpensesPage() {
                 <select
                   className={inputClass}
                   value={form.currency}
-                  onChange={(e) => setForm({ ...form, currency: e.target.value, cash_box_id: '' })}
+                  onChange={(e) => {
+                    const code = e.target.value
+                    const row = currencyList.find((c) => c.code.toUpperCase() === code.toUpperCase())
+                    const nextRate = code.toUpperCase() === baseCurrency.toUpperCase()
+                      ? '1'
+                      : String(row?.rate_to_base && row.rate_to_base > 0 ? row.rate_to_base : '')
+                    setForm({ ...form, currency: code, cash_box_id: '', exchange_rate: nextRate })
+                  }}
                 >
                   {(currencyList.length ? currencyList : [{ code: 'USD' }, { code: 'SYP' }, { code: 'TRY' }]).map((c) => (
                     <option key={c.code} value={c.code}>{c.code}</option>
