@@ -844,7 +844,7 @@
     "permissions": "Yetkiler",
     "adminRoleLocked": "Yönetici rolü yetkileri sabittir ve değiştirilemez",
     "autoBackupSchedule": "Otomatik yedekleme zamanlaması",
-    "autoBackupNote": "Günde bir yedek (aşağıdaki saatte) ve her onaylı satış/alış faturasından sonra ek yedek (Telegram’a bir dakika içinde).",
+    "autoBackupNote": "Günde bir yedek (aşağıdaki saatte) ve her onaylı satış/alış faturası veya gider değişikliğinden sonra ek yedek (Telegram’a bir dakika içinde).",
     "backupTime1": "Günlük yedek saati",
     "backupTime2": "İkinci yedek saati (kullanılmıyor)",
     "saveSchedule": "Yedek saatlerini kaydet",

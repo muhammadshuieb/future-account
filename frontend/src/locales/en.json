@@ -850,7 +850,7 @@
     "permissions": "Permissions",
     "adminRoleLocked": "Admin role permissions are fixed and cannot be changed",
     "autoBackupSchedule": "Automatic backup schedule",
-    "autoBackupNote": "One daily backup at the time below, plus another after each posted sales/purchase invoice (sent to Telegram within a minute).",
+    "autoBackupNote": "One daily backup at the time below, plus another after each posted sales/purchase invoice or posted expense change (sent to Telegram within a minute).",
     "backupTime1": "Daily backup time",
     "backupTime2": "Second backup time (unused)",
     "saveSchedule": "Save backup times",

@@ -15,7 +15,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withSchedule(function (Schedule $schedule): void {
-        // Every minute: once-daily at backup_time_1, or soon after a posted invoice.
+        // Every minute: once-daily at backup_time_1, or soon after a posted invoice or expense.
         $schedule->command('syna:backup')
             ->everyMinute()
             ->when(function (): bool {

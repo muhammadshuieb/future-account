@@ -8,6 +8,7 @@ use App\Models\Expense;
 use App\Models\ExpenseType;
 use App\Models\JournalDetail;
 use App\Models\User;
+use App\Services\BackupTrigger;
 use App\Services\CurrencyService;
 use Database\Seeders\ChartOfAccountsSeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
@@ -172,6 +173,29 @@ class ExpenseTest extends TestCase
 
         $draftId = $this->postJson('/api/expenses', $this->payload(['status' => 'draft']))->json('data.id');
         $this->deleteJson("/api/expenses/{$draftId}")->assertOk();
+    }
+
+    public function test_posted_expense_changes_queue_a_backup_and_drafts_do_not(): void
+    {
+        BackupTrigger::consume();
+
+        $this->postJson('/api/expenses', $this->payload(['status' => 'draft']))->assertCreated();
+        $this->assertFalse(BackupTrigger::isPending());
+
+        $id = $this->postJson('/api/expenses', $this->payload(['amount' => 40]))
+            ->assertCreated()
+            ->json('data.id');
+        $this->assertTrue(BackupTrigger::isPending());
+        $this->assertSame('expense', BackupTrigger::consume()['reason'] ?? null);
+
+        $this->putJson("/api/expenses/{$id}", $this->payload(['amount' => 55, 'status' => 'posted']))
+            ->assertOk();
+        $this->assertTrue(BackupTrigger::isPending());
+        $this->assertSame('expense', BackupTrigger::consume()['reason'] ?? null);
+
+        $this->deleteJson("/api/expenses/{$id}")->assertOk();
+        $this->assertTrue(BackupTrigger::isPending());
+        $this->assertSame('expense', BackupTrigger::consume()['reason'] ?? null);
     }
 
     public function test_summary_groups_posted_expenses_by_type(): void

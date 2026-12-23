@@ -123,7 +123,7 @@ class ExpenseService
             throw ValidationException::withMessages(['status' => ['المصروف مرحّل مسبقاً.']]);
         }
 
-        return DB::transaction(function () use ($expense, $user) {
+        $posted = DB::transaction(function () use ($expense, $user) {
             $expense = Expense::query()->lockForUpdate()->findOrFail($expense->id);
             if ($expense->status === 'posted') {
                 throw ValidationException::withMessages(['status' => ['المصروف مرحّل مسبقاً.']]);
@@ -185,6 +185,10 @@ class ExpenseService
 
             return $this->loadRelations($expense->fresh());
         });
+
+        BackupTrigger::requestAfterInvoice('expense');
+
+        return $posted;
     }
 
     public function delete(Expense $expense, ?User $user = null): void
@@ -229,7 +233,7 @@ class ExpenseService
             return $this->loadRelations($expense);
         }
 
-        return DB::transaction(function () use ($expense, $user) {
+        $unposted = DB::transaction(function () use ($expense, $user) {
             $expense = Expense::query()->lockForUpdate()->findOrFail($expense->id);
             if ($expense->status !== 'posted') {
                 return $this->loadRelations($expense);
@@ -251,6 +255,10 @@ class ExpenseService
 
             return $this->loadRelations($expense->fresh());
         });
+
+        BackupTrigger::requestAfterInvoice('expense');
+
+        return $unposted;
     }
 
     /**

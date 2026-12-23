@@ -18,7 +18,7 @@ Artisan::command('syna:backup', function () {
     $backups = app(BackupService::class);
     $pendingInvoice = \App\Services\BackupTrigger::consume();
     if ($pendingInvoice) {
-        $this->comment('Trigger: after invoice ('.$pendingInvoice['reason'].')');
+        $this->comment('Trigger: after posted document ('.$pendingInvoice['reason'].')');
     }
 
     try {

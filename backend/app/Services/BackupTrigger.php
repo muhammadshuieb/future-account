@@ -6,8 +6,8 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Coalesces "backup after invoice" requests for the minute scheduler.
- * Multiple invoices in the same minute produce one Telegram backup.
+ * Coalesces "backup after posted document" requests for the minute scheduler.
+ * Multiple invoices or expenses in the same minute produce one Telegram backup.
  */
 class BackupTrigger
 {
