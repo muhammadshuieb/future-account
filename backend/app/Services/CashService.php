@@ -659,8 +659,16 @@ class CashService
 
         $salesReturnRefunds = SalesReturn::query()
             ->where('cash_box_id', $box->id)
-            ->where('status', 'posted')
             ->where('refund_amount', '>', 0)
+            // Posted refunds always leave the box. A cancelled test return can stay
+            // void while its cash journal remains posted, so the drawer is untouched.
+            ->where(function ($q) {
+                $q->where('status', 'posted')
+                    ->orWhere(function ($voided) {
+                        $voided->where('status', 'void')
+                            ->whereHas('refundJournalEntry', fn ($je) => $je->where('status', 'posted'));
+                    });
+            })
             ->get()
             ->sum(fn (SalesReturn $ret) => $this->boxMovementAmount(
                 $currency,

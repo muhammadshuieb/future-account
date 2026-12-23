@@ -177,6 +177,49 @@ class SalesReturnCreditSettlementTest extends TestCase
         $this->assertEqualsWithDelta(0, (float) $statement['closing_balance'], 0.02);
     }
 
+    public function test_voiding_refunded_return_without_reversing_cash_journal_keeps_cash_box(): void
+    {
+        $this->buyStock(20, 10);
+        $cash = app(CashService::class);
+
+        $invoice = $this->postJson('/api/sales-invoices', [
+            'invoice_date' => now()->toDateString(),
+            'customer_id' => $this->customer->id,
+            'warehouse_id' => $this->warehouse->id,
+            'payment_type' => 'cash',
+            'cash_box_id' => $this->cashBox->id,
+            'status' => 'posted',
+            'lines' => [
+                ['product_id' => $this->product->id, 'quantity' => 1, 'unit_price' => 141, 'tax_rate' => 0],
+            ],
+        ])->assertCreated()->json('data');
+
+        $ret = $this->postJson('/api/sales-returns', [
+            'return_date' => now()->toDateString(),
+            'customer_id' => $this->customer->id,
+            'sales_invoice_id' => $invoice['id'],
+            'warehouse_id' => $this->warehouse->id,
+            'status' => 'posted',
+            'lines' => [
+                ['product_id' => $this->product->id, 'quantity' => 1, 'unit_price' => 141],
+            ],
+        ])->assertCreated()->json('data');
+
+        $this->assertEqualsWithDelta(141, (float) $ret['refund_amount'], 0.01);
+        $cashAfterRefund = $cash->cashBoxCurrencyBalance($this->cashBox->fresh());
+
+        SalesReturn::query()->whereKey($ret['id'])->update([
+            'status' => 'void',
+            'notes' => 'إلغاء حركة تجربة — تسوية رصيد عميل تجربة بدون عكس الصندوق',
+        ]);
+
+        $this->assertEqualsWithDelta(
+            $cashAfterRefund,
+            $cash->cashBoxCurrencyBalance($this->cashBox->fresh()),
+            0.01
+        );
+    }
+
     public function test_credit_invoice_return_applies_to_source_invoice_remaining(): void
     {
         $this->buyStock(20, 10);
