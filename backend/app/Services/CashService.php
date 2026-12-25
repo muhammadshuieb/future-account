@@ -11,8 +11,10 @@ use App\Models\CurrencyExchange;
 use App\Models\Expense;
 use App\Models\JournalDetail;
 use App\Models\ProfitDistribution;
+use App\Models\PurchaseInvoice;
 use App\Models\PurchaseReturn;
 use App\Models\Receipt;
+use App\Models\SalesInvoice;
 use App\Models\SalesReturn;
 use App\Models\Setting;
 use App\Models\SupplierPayment;
@@ -728,9 +730,69 @@ class CashService
             + (float) $purchaseReturnRefunds
             + $transfersIn
             - $transfersOut
-            + $exchangeNet,
+            + $exchangeNet
+            + $this->manualJournalNetForBox($box),
             2
         );
+    }
+
+    /**
+     * Posted journals on this box account that are not already counted from a
+     * cash document. Opening journals stay out because opening_balance already
+     * holds that amount. Foreign boxes keep native document totals only.
+     */
+    protected function manualJournalNetForBox(CashBox $box): float
+    {
+        $currency = strtoupper((string) ($box->currency ?: $this->currencies->baseCurrency()));
+        if ($currency !== strtoupper($this->currencies->baseCurrency()) || ! $box->account_id) {
+            return 0.0;
+        }
+
+        $linkedIds = $this->documentLinkedJournalIds();
+        $openingRef = 'OPEN-'.strtoupper((string) $box->code).'-CASH';
+
+        $net = JournalDetail::query()
+            ->where('account_id', $box->account_id)
+            ->whereHas('journalEntry', function ($q) use ($linkedIds, $openingRef) {
+                $q->where('status', 'posted')
+                    ->where(function ($ref) use ($openingRef) {
+                        $ref->whereNull('reference')
+                            ->orWhere('reference', '!=', $openingRef);
+                    });
+                if ($linkedIds !== []) {
+                    $q->whereNotIn('id', $linkedIds);
+                }
+            })
+            ->selectRaw('COALESCE(SUM(debit), 0) - COALESCE(SUM(credit), 0) as net')
+            ->value('net');
+
+        return round((float) $net, 2);
+    }
+
+    /**
+     * @return list<int>
+     */
+    protected function documentLinkedJournalIds(): array
+    {
+        $ids = collect();
+        foreach ([
+            [Receipt::class, 'journal_entry_id'],
+            [SupplierPayment::class, 'journal_entry_id'],
+            [Expense::class, 'journal_entry_id'],
+            [ProfitDistribution::class, 'journal_entry_id'],
+            [SalesReturn::class, 'journal_entry_id'],
+            [SalesReturn::class, 'refund_journal_entry_id'],
+            [PurchaseReturn::class, 'journal_entry_id'],
+            [PurchaseReturn::class, 'refund_journal_entry_id'],
+            [CashTransfer::class, 'journal_entry_id'],
+            [CurrencyExchange::class, 'journal_entry_id'],
+            [SalesInvoice::class, 'journal_entry_id'],
+            [PurchaseInvoice::class, 'journal_entry_id'],
+        ] as [$model, $column]) {
+            $ids = $ids->merge($model::query()->whereNotNull($column)->pluck($column));
+        }
+
+        return $ids->filter()->map(fn ($id) => (int) $id)->unique()->values()->all();
     }
 
     protected function boxMovementAmount(
