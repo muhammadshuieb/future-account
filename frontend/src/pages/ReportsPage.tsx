@@ -459,9 +459,14 @@ export default function ReportsPage() {
             {tab === 'trial-balance' && !accountId && (
               <div className="table-wrap">
                 <table className="data-table">
-                  <thead><tr><th>رمز</th><th>حساب</th><th>مدين</th><th>دائن</th></tr></thead>
+                  <thead><tr><th>رمز</th><th>حساب</th><th>مدين</th><th>دائن</th><th>الرصيد</th></tr></thead>
                   <tbody>
-                    {(report.data.rows || []).map((r: { account_id?: number; code: string; name: string; debit: number; credit: number }) => (
+                    {(report.data.rows || []).map((r: { account_id?: number; code: string; name: string; debit: number; credit: number }) => {
+                      const net = Number(r.debit || 0) - Number(r.credit || 0)
+                      const balanceText = Math.abs(net) < 0.005
+                        ? formatMoney(0, base)
+                        : `${formatMoney(Math.abs(net), base)} ${net > 0 ? 'مدين' : 'دائن'}`
+                      return (
                       <tr
                         key={r.code}
                         className={r.account_id ? 'row-clickable' : undefined}
@@ -471,11 +476,13 @@ export default function ReportsPage() {
                         <td>{r.name}</td>
                         <td className="tabular-nums">{formatMoney(r.debit, base)}</td>
                         <td className="tabular-nums">{formatMoney(r.credit, base)}</td>
+                        <td className="tabular-nums">{balanceText}</td>
                       </tr>
-                    ))}
+                      )
+                    })}
                   </tbody>
                   <tfoot>
-                    <tr className="font-semibold"><td colSpan={2}>الإجمالي</td><td>{formatMoney(report.data.total_debit, base)}</td><td>{formatMoney(report.data.total_credit, base)}</td></tr>
+                    <tr className="font-semibold"><td colSpan={2}>الإجمالي</td><td>{formatMoney(report.data.total_debit, base)}</td><td>{formatMoney(report.data.total_credit, base)}</td><td></td></tr>
                   </tfoot>
                 </table>
               </div>
