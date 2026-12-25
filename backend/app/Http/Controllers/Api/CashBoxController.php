@@ -60,6 +60,7 @@ class CashBoxController extends ApiController
 
             $box = CashBox::query()->create($data);
             $this->syncOpeningEntries($box, $entries, $request->user()?->id);
+            $this->cash->syncOpeningJournal($box->fresh(), $request->user());
 
             return $box->load(['branch', 'account', 'openingEntries']);
         });
@@ -101,6 +102,9 @@ class CashBoxController extends ApiController
             $cashBox->update($data);
             if ($entries !== null) {
                 $this->syncOpeningEntries($cashBox, $entries, $request->user()?->id);
+            }
+            if ($entries !== null || array_key_exists('opening_balance', $data)) {
+                $this->cash->syncOpeningJournal($cashBox->fresh(), $request->user());
             }
 
             return $cashBox->fresh(['branch', 'account', 'openingEntries']);

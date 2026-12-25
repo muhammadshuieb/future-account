@@ -10,6 +10,7 @@ use App\Models\CashTransfer;
 use App\Models\CurrencyExchange;
 use App\Models\Expense;
 use App\Models\JournalDetail;
+use App\Models\JournalEntry;
 use App\Models\ProfitDistribution;
 use App\Models\PurchaseInvoice;
 use App\Models\PurchaseReturn;
@@ -734,6 +735,99 @@ class CashService
             + $this->manualJournalNetForBox($box),
             2
         );
+    }
+
+    /**
+     * Keep the base-currency opening journal aligned with the cash-box opening.
+     * Trial balance reads posted journals, so an opening edit must rewrite this entry.
+     * Foreign boxes stay on native opening balances and are not posted in base units.
+     */
+    public function syncOpeningJournal(CashBox $box, User $user): void
+    {
+        $currency = strtoupper((string) ($box->currency ?: $this->currencies->baseCurrency()));
+        if ($currency !== strtoupper($this->currencies->baseCurrency())) {
+            return;
+        }
+
+        $opening = round((float) $box->opening_balance, 2);
+        $reference = 'OPEN-'.strtoupper((string) $box->code).'-CASH';
+        $posted = JournalEntry::query()
+            ->where('reference', $reference)
+            ->where('status', 'posted')
+            ->orderBy('id')
+            ->get();
+
+        $current = $posted->shift();
+        foreach ($posted as $duplicate) {
+            $this->journals->void($duplicate);
+        }
+
+        if (abs($opening) < 0.001) {
+            if ($current) {
+                $this->journals->void($current);
+            }
+
+            return;
+        }
+
+        $cashAccount = $this->resolveCashBoxAccount($box);
+        $capital = Account::query()->where('code', '3101')->firstOrFail();
+        $amount = abs($opening);
+        $lines = $opening > 0
+            ? [
+                ['account_id' => $cashAccount->id, 'debit' => $amount, 'credit' => 0, 'memo' => 'رصيد افتتاحي '.$box->name],
+                ['account_id' => $capital->id, 'debit' => 0, 'credit' => $amount, 'memo' => 'رأس المال مقابل افتتاح '.$box->name],
+            ]
+            : [
+                ['account_id' => $capital->id, 'debit' => $amount, 'credit' => 0, 'memo' => 'رأس المال مقابل افتتاح '.$box->name],
+                ['account_id' => $cashAccount->id, 'debit' => 0, 'credit' => $amount, 'memo' => 'رصيد افتتاحي '.$box->name],
+            ];
+
+        if ($current && $this->openingJournalMatches($current, $lines)) {
+            return;
+        }
+
+        $entryDate = $current?->entry_date?->toDateString() ?: now()->toDateString();
+        if ($current) {
+            $this->journals->void($current);
+        }
+
+        $this->journals->create([
+            'entry_date' => $entryDate,
+            'branch_id' => $box->branch_id,
+            'description' => 'رصيد افتتاحي '.$box->name,
+            'reference' => $reference,
+            'status' => 'posted',
+        ], $lines, $user);
+    }
+
+    /**
+     * @param  list<array{account_id:int, debit:float|int, credit:float|int}>  $lines
+     */
+    protected function openingJournalMatches(JournalEntry $entry, array $lines): bool
+    {
+        $entry->loadMissing('details');
+        if ($entry->details->count() !== count($lines)) {
+            return false;
+        }
+
+        foreach ($lines as $index => $line) {
+            $detail = $entry->details->firstWhere('line_order', $index + 1) ?? $entry->details->values()->get($index);
+            if (! $detail) {
+                return false;
+            }
+            if ((int) $detail->account_id !== (int) $line['account_id']) {
+                return false;
+            }
+            if (abs((float) $detail->debit - (float) $line['debit']) > 0.001) {
+                return false;
+            }
+            if (abs((float) $detail->credit - (float) $line['credit']) > 0.001) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
