@@ -566,7 +566,22 @@ class ReportService
             ->first();
 
         $cogs = round((float) ($cogsAgg->debit ?? 0) - (float) ($cogsAgg->credit ?? 0), 2);
-        $gross = round($salesNet - $cogs, 2);
+
+        // Other income (4102) is part of gross profit for this report, including
+        // manual journals such as contract commissions.
+        $otherAgg = JournalDetail::query()
+            ->whereHas('account', fn ($q) => $q->where('code', '4102'))
+            ->whereHas('journalEntry', function ($q) use ($from, $to, $branchId) {
+                $q->where('status', 'posted')
+                    ->whereDate('entry_date', '>=', $from)
+                    ->whereDate('entry_date', '<=', $to);
+                $this->scopeJournalBranch($q, $branchId);
+            })
+            ->selectRaw('COALESCE(SUM(debit),0) as debit, COALESCE(SUM(credit),0) as credit')
+            ->first();
+
+        $otherRevenue = round((float) ($otherAgg->credit ?? 0) - (float) ($otherAgg->debit ?? 0), 2);
+        $gross = round($salesNet - $cogs + $otherRevenue, 2);
 
         return [
             'from' => $from,
@@ -576,6 +591,7 @@ class ReportService
             'sales_returns' => $salesReturns,
             // `sales` is net of returns whose revenue is still in the books.
             'sales' => $salesNet,
+            'other_revenue' => $otherRevenue,
             'cogs' => $cogs,
             'gross_profit' => $gross,
         ];
@@ -679,6 +695,7 @@ class ReportService
             ],
             'profit' => [
                 'sales' => $profit['sales'],
+                'other_revenue' => $profit['other_revenue'],
                 'cogs' => $profit['cogs'],
                 'gross_profit' => $profit['gross_profit'],
             ],

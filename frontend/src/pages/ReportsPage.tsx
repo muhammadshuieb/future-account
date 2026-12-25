@@ -700,6 +700,7 @@ export default function ReportsPage() {
                 <p>إجمالي المبيعات: {formatMoney(report.data.sales_gross ?? report.data.sales, base)}</p>
                 <p>مرتجعات المبيعات: {formatMoney(report.data.sales_returns || 0, base)}</p>
                 <p>صافي المبيعات: {formatMoney(report.data.sales, base)}</p>
+                <p>إيرادات أخرى: {formatMoney(report.data.other_revenue || 0, base)}</p>
                 <p>تكلفة المبيعات: {formatMoney(report.data.cogs, base)}</p>
                 <p className="text-lg font-bold text-teal">مجمل الربح: {formatMoney(report.data.gross_profit, base)}</p>
               </div>

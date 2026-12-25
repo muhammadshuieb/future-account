@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Account;
 use App\Models\CashBox;
 use App\Models\Customer;
 use App\Models\Product;
@@ -191,5 +192,61 @@ class GrossProfitReportTest extends TestCase
             ->json('data');
         $this->assertEqualsWithDelta(0.0, (float) $afterJournalVoid['sales_returns'], 0.01);
         $this->assertEqualsWithDelta(400.0, (float) $afterJournalVoid['sales'], 0.01);
+    }
+
+    public function test_profit_report_adds_other_revenue_into_gross_profit(): void
+    {
+        $this->postJson('/api/purchase-invoices', [
+            'invoice_date' => now()->toDateString(),
+            'supplier_id' => $this->supplier->id,
+            'warehouse_id' => $this->warehouse->id,
+            'payment_type' => 'credit',
+            'status' => 'posted',
+            'lines' => [[
+                'product_id' => $this->product->id,
+                'quantity' => 10,
+                'unit_cost' => 40,
+                'tax_rate' => 0,
+            ]],
+        ])->assertCreated();
+
+        $this->postJson('/api/sales-invoices', [
+            'invoice_date' => now()->toDateString(),
+            'customer_id' => $this->customer->id,
+            'warehouse_id' => $this->warehouse->id,
+            'payment_type' => 'credit',
+            'status' => 'posted',
+            'lines' => [[
+                'product_id' => $this->product->id,
+                'quantity' => 4,
+                'unit_price' => 100,
+                'tax_rate' => 0,
+            ]],
+        ])->assertCreated();
+
+        $receivable = Account::query()->where('code', '1103')->firstOrFail();
+        $otherIncome = Account::query()->where('code', '4102')->firstOrFail();
+
+        $this->postJson('/api/journal-entries', [
+            'entry_date' => now()->toDateString(),
+            'description' => 'عمولة عقدي إدلب وحماة من Hikvision',
+            'status' => 'posted',
+            'details' => [
+                ['account_id' => $receivable->id, 'debit' => 50, 'credit' => 0],
+                ['account_id' => $otherIncome->id, 'debit' => 0, 'credit' => 50],
+            ],
+        ])->assertCreated();
+
+        $from = now()->toDateString();
+        $to = now()->toDateString();
+
+        $report = $this->getJson("/api/reports/profit?from={$from}&to={$to}")
+            ->assertOk()
+            ->json('data');
+
+        $this->assertEqualsWithDelta(400.0, (float) $report['sales'], 0.01);
+        $this->assertEqualsWithDelta(160.0, (float) $report['cogs'], 0.01);
+        $this->assertEqualsWithDelta(50.0, (float) $report['other_revenue'], 0.01);
+        $this->assertEqualsWithDelta(290.0, (float) $report['gross_profit'], 0.01);
     }
 }
