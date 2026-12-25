@@ -211,7 +211,8 @@ class ReportService
 
     /**
      * Inventory of sold products: net quantity and amount by product
-     * (posted sales invoices minus posted sales returns) for a period.
+     * for a period. Sales returns reduce the report when they are posted,
+     * and also when a voided return still has its sales journal posted.
      */
     public function soldProductsReport(
         ?string $from = null,
@@ -247,7 +248,21 @@ class ReportService
                 DB::raw("SUM(sales_return_lines.line_total * CASE WHEN UPPER(COALESCE(sales_returns.currency, '{$base}')) = '{$base}' THEN 1 ELSE COALESCE(NULLIF(sales_returns.exchange_rate, 0), 1) END) as amount_base"),
             ])
             ->join('sales_returns', 'sales_returns.id', '=', 'sales_return_lines.sales_return_id')
-            ->where('sales_returns.status', 'posted')
+            // Posted returns always reduce sold goods. A cancelled return whose
+            // sales journal is still posted must stay deducted, otherwise this
+            // report drifts from trial-balance sales revenue.
+            ->where(function ($q) {
+                $q->where('sales_returns.status', 'posted')
+                    ->orWhere(function ($voided) {
+                        $voided->where('sales_returns.status', 'void')
+                            ->whereExists(function ($je) {
+                                $je->select(DB::raw(1))
+                                    ->from('journal_entries')
+                                    ->whereColumn('journal_entries.id', 'sales_returns.journal_entry_id')
+                                    ->where('journal_entries.status', 'posted');
+                            });
+                    });
+            })
             ->whereDate('sales_returns.return_date', '>=', $from)
             ->whereDate('sales_returns.return_date', '<=', $to)
             ->whereNotNull('sales_return_lines.product_id')
