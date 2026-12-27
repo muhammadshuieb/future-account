@@ -17,7 +17,8 @@ export function openPrintPopup(path: string): Window | null {
     'resizable=yes',
   ].join(',')
 
-  const url = withDocumentBrandQuery(path)
+  // Absolute URL: a blank named window cannot resolve a relative print path.
+  const url = new URL(withDocumentBrandQuery(path), window.location.origin).href
   // Reuse the named window, then navigate again so an already-open print
   // preview reloads the current document instead of keeping the previous page.
   const win = window.open('about:blank', 'fa-invoice-print', features)
