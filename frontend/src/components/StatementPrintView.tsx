@@ -2,7 +2,7 @@ import { Fragment } from 'react'
 import { LOGO } from '@/lib/brand'
 import { todayYmd } from '@/lib/dates'
 import { ProductIdentityCells } from '@/components/ProductIdentityCells'
-import { formatMoney, formatQuantity } from '@/components/ui'
+import { formatMoney, formatQuantity, formatUnitPrice } from '@/components/ui'
 
 export type StatementInvoiceLine = {
   quantity?: number
@@ -200,7 +200,7 @@ function InvoiceDetailBlock({
                 <tr key={i}>
                   <ProductIdentityCells product={line.product} serialNo={line.serial_no} />
                   <td className="tabular-nums">{formatQuantity(qty)}</td>
-                  <td className="tabular-nums">{formatMoney(unitPrice, docCurrency)}</td>
+                  <td className="tabular-nums">{formatUnitPrice(unitPrice, docCurrency)}</td>
                   <td className="tabular-nums">{formatMoney(lineTotal, docCurrency)}</td>
                 </tr>
               )

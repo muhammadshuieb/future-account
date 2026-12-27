@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import QRCode from 'qrcode'
 import { useDocumentBrand } from '@/context/DocumentBrandContext'
-import { formatMoney, formatQuantity } from '@/components/ui'
+import { formatMoney, formatQuantity, formatUnitPrice } from '@/components/ui'
 import { formatInvoiceDateTime } from '@/lib/dates'
 import { ProductIdentityCells } from '@/components/ProductIdentityCells'
 import PrintStamp from '@/components/PrintStamp'
@@ -278,7 +278,7 @@ function StatementStyleLinesTable({
             <tr key={i}>
               <ProductIdentityCells product={line.product} serialNo={serial} />
               <td className="tabular-nums">{formatQuantity(qty)}</td>
-              <td className="tabular-nums">{formatMoney(unitPrice, currency)}</td>
+              <td className="tabular-nums">{formatUnitPrice(unitPrice, currency)}</td>
               <td className="tabular-nums">{formatMoney(lineTotal, currency)}</td>
             </tr>
           )

@@ -12,7 +12,7 @@ import {
   type StatementInvoiceLine,
   type StatementRow,
 } from '@/components/StatementPrintView'
-import { Button, ListSearchInput, Modal, StatTile, formatMoney, formatQuantity } from '@/components/ui'
+import { Button, ListSearchInput, Modal, StatTile, formatMoney, formatQuantity, formatUnitPrice } from '@/components/ui'
 
 function statementInvoiceMatchesProduct(row: StatementRow, term: string): boolean {
   if (!isStatementDetailRow(row.type) || !row.invoice) return false
@@ -178,7 +178,7 @@ function InvoiceLinesTable({
                   serialNo={line.serial_no}
                 />
                 <td className={`${cell} tabular-nums text-[#111111]`}>{formatQuantity(qty)}</td>
-                <td className={`${cell} tabular-nums text-[#111111]`}>{formatMoney(unitPrice, currency)}</td>
+                <td className={`${cell} tabular-nums text-[#111111]`}>{formatUnitPrice(unitPrice, currency)}</td>
                 <td className={`${cell} tabular-nums text-[#111111]`}>{formatMoney(lineTotal, currency)}</td>
               </tr>
             )

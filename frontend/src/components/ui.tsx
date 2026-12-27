@@ -254,6 +254,23 @@ export function formatMoney(value: number | string | null | undefined, currency 
   }
 }
 
+/** Unit prices keep up to 4 decimals so values such as 0.625 are not rounded to 0.63. */
+export function formatUnitPrice(value: number | string | null | undefined, currency = 'USD') {
+  const n = typeof value === 'number' ? value : Number(value ?? 0)
+  const safe = Number.isFinite(n) ? n : 0
+  const code = currency || 'USD'
+  try {
+    return new Intl.NumberFormat(NUMBER_LOCALE, {
+      style: 'currency',
+      currency: code,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 4,
+    }).format(safe)
+  } catch {
+    return `${safe.toLocaleString(NUMBER_LOCALE)} ${code}`
+  }
+}
+
 export function useFormMessage() {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')

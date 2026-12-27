@@ -17,7 +17,7 @@ class PrintInvoiceItem extends Model
     {
         return [
             'quantity' => 'decimal:3',
-            'unit_price' => 'decimal:2',
+            'unit_price' => 'decimal:4',
             'tax_rate' => 'decimal:2',
             'line_total' => 'decimal:2',
         ];
