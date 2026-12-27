@@ -24,7 +24,7 @@ import PrintInvoiceLineFields, { type PrintInvoiceLineDraft } from '@/components
 import { excelModuleForSalesTab } from '@/lib/excelExport'
 import { buildDocumentBaseName, buildDocumentFileName } from '@/lib/documentFileName'
 import { invoiceMessageDetails } from '@/lib/whatsappDraft'
-import { Button, EmptyState, Field, FormSection, FormStack, ListSearchInput, Modal, Msg, NumericInput, PageHeader, Panel, TableActions, Tabs, formatMoney, formatQuantity, inputClass, useFormMessage } from '@/components/ui'
+import { Button, EmptyState, Field, FormSection, FormStack, ListSearchInput, Modal, Msg, NumericInput, PageHeader, Panel, TableActions, Tabs, formatMoney, formatQuantity, inputClass, unitPriceInputValue, useFormMessage } from '@/components/ui'
 import { useListSearch } from '@/lib/useListSearch'
 import { MatchedLinesBadge, productMatchesSearchTerm, type MatchedProductLine } from '@/lib/matchedLines'
 import { useAuth } from '@/context/AuthContext'
@@ -380,7 +380,7 @@ export default function SalesPage() {
       return {
         product_id: line.product_id ? String(line.product_id) : '',
         quantity: line.quantity != null ? String(line.quantity) : '1',
-        unit_price: line.unit_price != null ? String(line.unit_price) : '',
+        unit_price: line.unit_price != null ? unitPriceInputValue(line.unit_price) : '',
         batch_no: '',
         serial_no: '',
         unmatched_label: line.matched ? undefined : (labelParts.join(' / ') || t('sales.importUnknownProduct')),
@@ -955,7 +955,7 @@ export default function SalesPage() {
           ? items.map((line) => ({
               product_id: String(line.product_id || line.product?.id || ''),
               quantity: String(line.quantity || 1),
-              unit_price: String(line.unit_price || ''),
+              unit_price: unitPriceInputValue(line.unit_price),
               batch_no: line.batch_no || '',
               serial_no: line.serial_no || '',
             }))
@@ -1123,7 +1123,7 @@ export default function SalesPage() {
               brand: line.brand || line.product?.brand || '',
               model: line.model || line.product?.model || '',
               quantity: String(line.quantity || 1),
-              unit_price: String(line.unit_price || ''),
+              unit_price: unitPriceInputValue(line.unit_price),
             }))
           : [emptyQuoteLine()],
       })
@@ -1181,7 +1181,7 @@ export default function SalesPage() {
           ? items.map((line) => ({
               product_id: String(line.product_id || line.product?.id || ''),
               quantity: String(line.quantity || 1),
-              unit_price: String(line.unit_price || ''),
+              unit_price: unitPriceInputValue(line.unit_price),
               batch_no: line.batch_no || '',
               serial_no: line.serial_no || '',
             }))
@@ -1242,7 +1242,7 @@ export default function SalesPage() {
           ? items.map((line) => ({
               product_id: String(line.product_id || line.product?.id || ''),
               quantity: String(line.quantity || 1),
-              unit_price: String(line.unit_price || ''),
+              unit_price: unitPriceInputValue(line.unit_price),
               batch_no: line.batch_no || '',
               serial_no: line.serial_no || '',
             }))
@@ -1800,7 +1800,7 @@ export default function SalesPage() {
                     <td>{unitFromProduct(line.product)}</td>
                     <td className="tabular-nums">{formatQuantity(line.quantity)}</td>
                     {showUnitPrice && (
-                      <td className="tabular-nums">{line.unit_price != null ? String(line.unit_price) : '—'}</td>
+                      <td className="tabular-nums">{line.unit_price != null ? unitPriceInputValue(line.unit_price) : '—'}</td>
                     )}
                     {lines.some((l) => l.serial_no) && (
                       <td className="font-mono text-xs">{line.serial_no || '—'}</td>

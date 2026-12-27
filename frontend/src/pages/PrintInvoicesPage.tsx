@@ -31,6 +31,7 @@ import {
   formatMoney,
   formatQuantity,
   inputClass,
+  unitPriceInputValue,
   useFormMessage,
 } from '@/components/ui'
 
@@ -253,7 +254,7 @@ export default function PrintInvoicesPage() {
         brand: item.brand || item.product?.brand || '',
         model: item.model || item.product?.model || '',
         quantity: String(item.quantity),
-        unit_price: String(item.unit_price),
+        unit_price: unitPriceInputValue(item.unit_price),
       })) || [emptyLine()],
     })
     setStockWarnings(d.stock_warnings || [])

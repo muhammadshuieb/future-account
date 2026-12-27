@@ -254,6 +254,17 @@ export function formatMoney(value: number | string | null | undefined, currency 
   }
 }
 
+/** Stored unit prices arrive as 0.6250; show the entered value 0.625 in inputs. */
+export function unitPriceInputValue(value: number | string | null | undefined): string {
+  if (value === null || value === undefined) return ''
+  const raw = String(value).trim()
+  if (raw === '') return ''
+  if (!/^-?\d+(\.\d+)?$/.test(raw)) return raw
+  if (!raw.includes('.')) return raw
+  const trimmed = raw.replace(/0+$/, '').replace(/\.$/, '')
+  return trimmed === '-0' ? '0' : trimmed
+}
+
 /** Unit prices keep up to 4 decimals so values such as 0.625 are not rounded to 0.63. */
 export function formatUnitPrice(value: number | string | null | undefined, currency = 'USD') {
   const n = typeof value === 'number' ? value : Number(value ?? 0)

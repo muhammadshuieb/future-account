@@ -17,11 +17,15 @@ export function openPrintPopup(path: string): Window | null {
     'resizable=yes',
   ].join(',')
 
-  const win = window.open(withDocumentBrandQuery(path), 'fa-invoice-print', features)
+  const url = withDocumentBrandQuery(path)
+  // Reuse the named window, then navigate again so an already-open print
+  // preview reloads the current document instead of keeping the previous page.
+  const win = window.open('about:blank', 'fa-invoice-print', features)
   if (!win) {
     // Popup blocked — fall back to a new tab
-    return window.open(path, '_blank')
+    return window.open(url, '_blank')
   }
+  win.location.replace(url)
   win.focus()
   return win
 }
