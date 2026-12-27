@@ -17,16 +17,15 @@ export function openPrintPopup(path: string): Window | null {
     'resizable=yes',
   ].join(',')
 
-  // Absolute URL: a blank named window cannot resolve a relative print path.
-  const url = new URL(withDocumentBrandQuery(path), window.location.origin).href
-  // Reuse the named window, then navigate again so an already-open print
-  // preview reloads the current document instead of keeping the previous page.
-  const win = window.open('about:blank', 'fa-invoice-print', features)
+  // A new query value forces an already-open print window to load the current document.
+  const url = new URL(withDocumentBrandQuery(path), window.location.origin)
+  url.searchParams.set('r', String(Date.now()))
+  const href = `${url.pathname}${url.search}${url.hash}`
+  const win = window.open(href, 'fa-invoice-print', features)
   if (!win) {
     // Popup blocked — fall back to a new tab
-    return window.open(url, '_blank')
+    return window.open(href, '_blank')
   }
-  win.location.replace(url)
   win.focus()
   return win
 }
