@@ -1732,21 +1732,16 @@ textarea {
 /* Half A4 cash vouchers (210×148.5mm) — used by named page on .print-sheet--half-a4 */
 @page half_a4 {
   size: 210mm 148.5mm;
-  margin: 8mm;
+  /* Zero page margin: Chrome prints the date and document title only when the margin has room. */
+  margin: 0;
 }
 
 @media print {
-  /* Physical A4 — margins only via @page (avoid double margins / Chrome shrink) */
+  /* Physical A4. Page margin stays 0 so the browser header (date + title) is not printed.
+     The previous 10/12mm inset is restored as sheet padding below. */
   @page {
     size: A4 portrait;
-    margin: 10mm 12mm 12mm 12mm;
-
-    @bottom-center {
-      content: counter(page) " / " counter(pages);
-      font-family: "Cairo", "Segoe UI", Tahoma, sans-serif;
-      font-size: 8pt;
-      color: #555;
-    }
+    margin: 0;
   }
 
   .print-sheet--half-a4,
@@ -1757,8 +1752,10 @@ textarea {
     max-width: 210mm !important;
     min-height: 0 !important;
     height: auto !important;
-    padding: 0 !important;
+    padding: 8mm 10mm !important;
     margin: 0 auto !important;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
   }
 
   body.voucher-half-a4-print .print-document,
@@ -1836,6 +1833,25 @@ textarea {
     min-height: 0 !important;
     height: auto !important;
     box-sizing: border-box !important;
+  }
+
+  /* Inset lives on the sheet so every printed page keeps the old @page margins. */
+  .print-document .print-sheet {
+    padding: 10mm 12mm 12mm 12mm !important;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+
+  .print-document .print-sheet--half-a4,
+  body.voucher-half-a4-print .print-sheet,
+  .print-document--half-a4 .print-sheet {
+    padding: 8mm 10mm !important;
+  }
+
+  body:has(.print-area):not(:has(.print-document)) .print-area {
+    padding: 10mm 12mm 12mm 12mm !important;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
   }
 
   .print-document {
